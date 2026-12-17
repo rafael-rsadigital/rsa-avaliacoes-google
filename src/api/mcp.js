@@ -11,6 +11,7 @@ import {
   publishGoogleReply,
   safeEqual
 } from "../lib/google.js";
+import { listPhotos } from "../lib/photos.js";
 
 const SERVER = { name: "rsa-digital-avaliacoes", version: "1.1.0" };
 
@@ -58,6 +59,19 @@ const TOOLS = [
         locationName: { type: "string", description: "Recurso completo da ficha retornado por list_locations." }
       },
       required: ["accountKey", "locationName"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+  },
+  {
+    name: "list_client_photos",
+    description: "Lista as fotos enviadas pelo cliente pelo link de upload para uma ficha, ainda disponíveis no sistema (14 dias), com nome do arquivo e URL pública para usar em postagens.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        locationName: { type: "string", description: "Recurso completo da ficha retornado por list_locations." }
+      },
+      required: ["locationName"],
       additionalProperties: false
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true }
@@ -291,6 +305,13 @@ async function callTool(name, args) {
     const token = await getGoogleAccessToken(accounts[0].id);
     const media = await listGoogleMedia(token, args.locationName);
     return toolResult({ count: media.length, media });
+  }
+
+  if (name === "list_client_photos") {
+    const folder = String(args.locationName || "").match(/locations\/([^/]+)$/)?.[1];
+    if (!folder) throw new Error("Ficha inválida.");
+    const photos = await listPhotos(folder);
+    return toolResult({ count: photos.length, photos });
   }
 
   if (name === "create_local_post") {
