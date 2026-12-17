@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fotos dos clientes</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#0b1726;color:#eef3f8;margin:0;padding:24px}
+.wrap{max-width:1100px;margin:0 auto}
+.card{background:#122238;border:1px solid #263a52;border-radius:16px;padding:20px;margin:16px 0}
+button{background:#263a52;color:#eef3f8;border:1px solid #354960;border-radius:10px;padding:11px 16px;font-weight:700;cursor:pointer;margin:4px 4px 4px 0}
+button.primary{background:#d9a441;color:#17202b;border:0}
+select,input[type=text]{background:#0b1726;border:1px solid #354960;border-radius:9px;padding:11px;color:#eef3f8}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px}
+.photo{background:#0e1a2a;border:1px solid #263a52;border-radius:12px;padding:10px}
+.photo img{width:100%;height:150px;object-fit:cover;border-radius:8px}
+.photo p{font-size:12px;overflow-wrap:anywhere;color:#c8d4e2}
+a{color:#f0cf78}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Fotos dos clientes</h1>
+<p><a href="/">Voltar para a Central</a></p>
+<div class="card">
+<label>Empresa<br><select id="locationSelect"><option value="">Carregando empresas...</option></select></label>
+<p>
+<button class="primary" id="linkBtn">Gerar link de upload para o cliente</button>
+<button id="refreshBtn">Atualizar fotos</button>
+</p>
+<p id="linkBox"></p>
+<p id="status"></p>
+</div>
+<div class="card">
+<p>
+<button id="selectAllBtn">Selecionar todas</button>
+<button id="downloadBtn">Baixar selecionadas em ZIP</button>
+<button id="deleteBtn">Excluir selecionadas</button>
+</p>
+<div class="grid" id="grid"></div>
+</div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<script>
+let locations = [], photos = [];
+const $ = id => document.getElementById(id);
+async function api(path, body) {
+  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || "Falha na operação.");
+  return data;
+}
+function selectedLocation() { return locations[Number($("locationSelect").value)]; }
+async function loadLocations() {
+  const data = await api("/api/locations", {});
+  locations = data.locations || [];
+  $("locationSelect").innerHTML = locations.map((loc, i) => '<option value="' + i + '">' + (loc.title || loc.name) + "</option>").join("");
+  await loadPhotos();
+}
+async function loadPhotos() {
+  const loc = selectedLocation(); if (!loc) return;
+  $("status").textContent = "Carregando fotos...";
+  const data = await api("/api/photos", { action: "list", locationName: loc.name });
+  photos = data.photos || [];
+  $("status").textContent = photos.length + " foto(s) nesta ficha." + (data.removedExpired ? " " + data.removedExpired + " expirada(s) removida(s)." : "");
+  $("grid").innerHTML = "";
+  photos.forEach((photo, index) => {
+    const card = document.createElement("div"); card.className = "photo";
+    card.innerHTML = '<img alt=""><p><label><input type="checkbox" data-index="' + index + '"> Selecionar</label></p><p class="name"></p><p class="date"></p><p><a target="_blank" rel="noopener">Abrir link público</a> · <a download>Baixar</a></p><button>Excluir</button>';
+    card.querySelector("img").src = photo.url;
+    card.querySelector(".name").textContent = photo.name;
+    card.querySelector(".date").textContent = new Date(photo.createdAt).toLocaleString("pt-BR");
+    const links = card.querySelectorAll("a");
+    links[0].href = photo.url; links[1].href = photo.url;
+    card.querySelector("button").onclick = async () => {
+      if (!confirm("Excluir esta foto?")) return;
+      await api("/api/photos", { action: "delete", paths: [photo.path] });
+      await loadPhotos();
+    };
+    $("grid").appendChild(card);
+  });
+}
+function selectedPhotos() {
+  return [...document.querySelectorAll("input[type=checkbox]:checked")].map(box => photos[Number(box.dataset.index)]);
+}
+$("locationSelect").addEventListener("change", loadPhotos);
+$("refreshBtn").onclick = loadPhotos;
+$("linkBtn").onclick = async () => {
+  const loc = selectedLocation(); if (!loc) return;
+  const data = await api("/api/photos", { action: "create-link", locationName: loc.name, accountKey: loc.accountKey, title: loc.title });
+  $("linkBox").innerHTML = 'Link para enviar ao cliente: <a target="_blank" rel="noopener"></a> <button id="copyBtn">Copiar</button>';
+  const a = $("linkBox").querySelector("a"); a.href = data.url; a.textContent = data.url;
+  $("copyBtn").onclick = () => navigator.clipboard.writeText(data.url);
+};
+$("selectAllBtn").onclick = () => document.querySelectorAll("input[type=checkbox]").forEach(box => box.checked = true);
+$("deleteBtn").onclick = async () => {
+  const selected = selectedPhotos();
+  if (!selected.length) return alert("Selecione ao menos uma foto.");
+  if (!confirm("Excluir " + selected.length + " foto(s)?")) return;
+  await api("/api/photos", { action: "delete", paths: selected.map(p => p.path) });
+  await loadPhotos();
+};
+$("downloadBtn").onclick = async () => {
+  const selected = selectedPhotos();
+  if (!selected.length) return alert("Selecione ao menos uma foto.");
+  const zip = new JSZip();
+  for (const photo of selected) {
+    const blob = await fetch(photo.url).then(r => r.blob());
+    zip.file(photo.name, blob);
+  }
+  const blob = await zip.generateAsync({ type: "blob" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "fotos-clientes.zip";
+  a.click();
+};
+loadLocations().catch(error => $("status").textContent = error.message + " Entre na Central primeiro e volte para esta página.");
+</script>
+</body>
+</html>

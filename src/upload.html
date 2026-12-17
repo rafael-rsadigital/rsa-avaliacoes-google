@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Enviar fotos</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#0b1726;color:#eef3f8;margin:0;padding:24px}
+.wrap{max-width:720px;margin:0 auto}
+.card{background:#122238;border:1px solid #263a52;border-radius:16px;padding:20px;margin:16px 0}
+button{background:#d9a441;color:#17202b;border:0;border-radius:10px;padding:13px 20px;font-weight:700;cursor:pointer}
+button:disabled{opacity:.5}
+input[type=text]{width:100%;box-sizing:border-box;background:#0b1726;border:1px solid #354960;border-radius:9px;padding:11px;color:#eef3f8;margin-top:8px}
+.item{display:flex;gap:14px;align-items:center;margin:14px 0}
+.item img{width:84px;height:84px;object-fit:cover;border-radius:10px;background:#263a52}
+.item div{flex:1}
+small{color:#9fb0c3}
+.ok{color:#7fd6a4}.err{color:#ff9c9c}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Enviar fotos</h1>
+<p>Selecione as fotos e, se quiser, escreva um comentário curto em cada uma. O comentário vira o nome do arquivo.</p>
+<div class="card">
+<input type="file" id="files" accept="image/*,.heic,.heif" multiple>
+<div id="list"></div>
+<p id="status"></p>
+<button id="send" disabled>Enviar fotos</button>
+</div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
+<script>
+const token = new URLSearchParams(location.search).get("token") || "";
+const filesInput = document.getElementById("files");
+const list = document.getElementById("list");
+const status = document.getElementById("status");
+const send = document.getElementById("send");
+let items = [];
+
+filesInput.addEventListener("change", () => {
+  items = [...filesInput.files].filter(f => f.type.startsWith("image/") || /\.hei[cf]$/i.test(f.name)).map(file => ({ file, comment: "" }));
+  list.innerHTML = "";
+  items.forEach((item, index) => {
+    const row = document.createElement("div"); row.className = "item";
+    const img = document.createElement("img");
+    if (!/\.hei[cf]$/i.test(item.file.name)) img.src = URL.createObjectURL(item.file);
+    const box = document.createElement("div");
+    box.innerHTML = "<strong></strong><br><small></small>";
+    box.querySelector("strong").textContent = item.file.name;
+    box.querySelector("small").textContent = "Comentário opcional, vira o nome do arquivo";
+    const input = document.createElement("input");
+    input.type = "text"; input.placeholder = "Ex.: fachada da loja";
+    input.addEventListener("input", () => items[index].comment = input.value);
+    box.appendChild(input);
+    row.append(img, box);
+    list.appendChild(row);
+  });
+  send.disabled = !items.length;
+  status.textContent = items.length ? items.length + " foto(s) selecionada(s)." : "Selecione ao menos uma foto.";
+});
+
+async function prepare(file) {
+  if (/\.hei[cf]$/i.test(file.name) || /hei[cf]/i.test(file.type)) {
+    const converted = await heic2any({ blob: file, toType: "image/jpeg", quality: 0.9 });
+    const blob = Array.isArray(converted) ? converted[0] : converted;
+    return { blob, extension: "jpg", type: "image/jpeg" };
+  }
+  const ext = (file.name.split(".").pop() || "jpg").toLowerCase();
+  return { blob: file, extension: ext, type: file.type || "image/jpeg" };
+}
+
+send.addEventListener("click", async () => {
+  send.disabled = true;
+  let done = 0;
+  for (const item of items) {
+    try {
+      status.textContent = "Enviando " + (done + 1) + " de " + items.length + "...";
+      const prepared = await prepare(item.file);
+      const res = await fetch("/api/photos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "sign-upload", token, comment: item.comment, extension: prepared.extension }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || "Falha ao preparar o envio.");
+      const up = await fetch(data.uploadUrl, { method: "PUT", headers: { "Content-Type": prepared.type, "x-upsert": "true" }, body: prepared.blob });
+      if (!up.ok) throw new Error("Falha ao enviar " + item.file.name + ".");
+      done++;
+    } catch (error) {
+      status.innerHTML = '<span class="err">' + error.message + "</span>";
+      send.disabled = false;
+      return;
+    }
+  }
+  status.innerHTML = '<span class="ok">Fotos enviadas com sucesso. Obrigado.</span>';
+  items = []; filesInput.value = ""; list.innerHTML = "";
+});
+if (!token) { status.innerHTML = '<span class="err">Link inválido. Peça um novo link de envio.</span>'; filesInput.disabled = true; }
+</script>
+</body>
+</html>
