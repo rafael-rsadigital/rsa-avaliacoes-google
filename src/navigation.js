@@ -81,9 +81,9 @@
   dashboard.innerHTML = `
     <div class="nav-dashboard-grid">
       <article class="nav-dashboard-card"><h3>Empresas</h3><p id="navCompanySummary">Conecte uma conta Google para carregar as fichas disponíveis.</p><button class="btn secondary" type="button" data-go="companies">Ver empresas</button></article>
-      <article class="nav-dashboard-card"><h3>Avaliações</h3><p>Consulte avaliações, identifique pendências e publique respostas com aprovação.</p><button class="btn secondary" type="button" data-go="reviews">Abrir avaliações</button></article>
-      <article class="nav-dashboard-card"><h3>Publicações Google</h3><p>Envie fotos à galeria e publique ou programe atualizações com imagem.</p><button class="btn secondary" type="button" data-go="publications">Abrir publicações</button></article>
-      <article class="nav-dashboard-card"><h3>Ferramentas de gestão</h3><p>Organize as contas Google, acompanhe o desempenho e analise a qualidade das fichas em um só lugar.</p><button class="btn secondary" type="button" data-go="accounts">Gerenciar contas</button></article>
+      <article class="nav-dashboard-card"><h3>Avaliações pendentes</h3><p id="navPendingSummary">Carregando pendências de todas as fichas.</p><div id="navPendingList"></div><button class="btn secondary" type="button" data-go="reviews">Abrir avaliações</button></article>
+      <article class="nav-dashboard-card"><h3>Postagens agendadas</h3><p id="navScheduledSummary">Carregando a fila de postagens.</p><div id="navScheduledList"></div><button class="btn secondary" type="button" data-go="publications">Abrir publicações</button></article>
+      <article class="nav-dashboard-card"><h3>Saúde do sistema</h3><p id="navHealthSummary">Verificando contas e conexões.</p><div id="navHealthList"></div><button class="btn secondary" type="button" data-go="accounts">Gerenciar contas</button></article>
     </div>`;
   const placeholder = document.createElement("section");
   placeholder.className = "nav-placeholder nav-section-hidden";
@@ -123,6 +123,41 @@
     }
   };
 
+
+  let overviewLoaded = false;
+  async function loadOverview() {
+    if (overviewLoaded) return;
+    overviewLoaded = true;
+    try {
+      const res = await fetch("/api/overview", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.message || "Não foi possível carregar a caixa de entrada.");
+      const fmt = value => value ? new Date(value).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+      const stars = { FIVE: 5, FOUR: 4, THREE: 3, TWO: 2, ONE: 1 };
+      const pendingSummary = document.getElementById("navPendingSummary");
+      const pendingList = document.getElementById("navPendingList");
+      if (pendingSummary) pendingSummary.textContent = data.pendingCount + " avaliação(ões) sem resposta em " + data.locationsCount + " ficha(s). Mais recentes:";
+      if (pendingList) pendingList.innerHTML = (data.pendingRecent || []).slice(0, 8).map(r =>
+        '<p style="margin:8px 0"><strong>' + (r.businessName || "") + '</strong> · ' + (stars[r.starRating] || "") + '★ · ' + fmt(r.createTime) + '<br><span>' + (r.reviewer || "") + '</span></p>').join("") || "<p>Nenhuma pendência.</p>";
+      const scheduledSummary = document.getElementById("navScheduledSummary");
+      const scheduledList = document.getElementById("navScheduledList");
+      if (scheduledSummary) scheduledSummary.textContent = (data.scheduled || []).length + " postagem(ns) agendada(s). Próximas:";
+      if (scheduledList) scheduledList.innerHTML = (data.scheduled || []).slice(0, 8).map(p =>
+        '<p style="margin:8px 0"><strong>' + (p.businessName || "") + '</strong> · ' + fmt(p.scheduledTime) + '<br><span>' + String(p.summary || "").slice(0, 90) + '</span></p>').join("") || "<p>Nenhuma postagem agendada.</p>";
+      const healthSummary = document.getElementById("navHealthSummary");
+      const healthList = document.getElementById("navHealthList");
+      const errors = (data.health || []).filter(h => h.status !== "connected");
+      if (healthSummary) healthSummary.textContent = errors.length ? "Atenção: " + errors.length + " conta(s) com problema." : "Contas conectadas e respondendo.";
+      if (healthList) healthList.innerHTML = (data.health || []).map(h =>
+        '<p style="margin:8px 0"><strong>' + (h.label || "") + '</strong><br><span>' + (h.status === "connected" ? h.locations + " ficha(s), conectada há " + h.connectedDays + " dia(s)." : (h.message || "Erro de conexão.")) + '</span></p>').join("");
+      const badge = sidebar.querySelector('[data-view="reviews"] .app-nav-meta');
+      if (badge) badge.textContent = data.pendingCount ? String(data.pendingCount) : "Ativo";
+    } catch (error) {
+      overviewLoaded = false;
+      const el = document.getElementById("navPendingSummary");
+      if (el) el.textContent = error.message;
+    }
+  }
   function updateCompanySummary() {
     const summary = document.getElementById("navCompanySummary");
     if (!summary) return;
@@ -1399,6 +1434,7 @@
   });
   window.addEventListener("rsa:locations-updated", () => {
     updateCompanySummary();
+    loadOverview();
     if (sidebar.querySelector('[data-view="companies"]')?.classList.contains("active")) renderCompanies();
   });
   const connectButton = document.getElementById("connectBtn");
