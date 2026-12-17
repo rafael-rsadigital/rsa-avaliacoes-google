@@ -4,6 +4,8 @@ import {
   listGoogleLocations,
   listGoogleReviews,
   listGoogleMedia,
+  createGoogleLocalPost,
+  listGoogleLocalPosts,
   publishGoogleReply,
   safeEqual
 } from "../lib/google.js";
@@ -47,6 +49,46 @@ const TOOLS = [
   {
     name: "list_location_media",
     description: "Lista as fotos e vídeos já publicados na galeria de uma ficha do Perfil da Empresa, com URLs para visualização. Use para escolher uma foto existente da ficha para uma postagem.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        accountKey: { type: "string", description: "Identificador retornado por list_google_accounts." },
+        locationName: { type: "string", description: "Recurso completo da ficha retornado por list_locations." }
+      },
+      required: ["accountKey", "locationName"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+  },
+  {
+    name: "create_local_post",
+    description: "PUBLICA ou agenda uma postagem no Perfil da Empresa de uma ficha. Só chame depois que o usuário aprovar explicitamente o texto, a foto e o botão. Para agendar, informe scheduledTime em ISO 8601 no futuro.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        accountKey: { type: "string", description: "Identificador retornado por list_google_accounts." },
+        locationName: { type: "string", description: "Recurso completo da ficha retornado por list_locations." },
+        summary: { type: "string", minLength: 1, maxLength: 1500, description: "Texto da postagem." },
+        sourceUrl: { type: "string", description: "Opcional: URL pública HTTPS da foto, por exemplo googleUrl de list_location_media." },
+        callToAction: {
+          type: "object",
+          properties: {
+            actionType: { type: "string", enum: ["BOOK", "ORDER", "SHOP", "LEARN_MORE", "SIGN_UP", "CALL"] },
+            url: { type: "string", description: "URL HTTPS do botão, exceto para CALL." }
+          },
+          required: ["actionType"],
+          additionalProperties: false
+        },
+        scheduledTime: { type: "string", description: "Opcional: data e horário futuros em ISO 8601 para agendar a postagem." }
+      },
+      required: ["accountKey", "locationName", "summary"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
+  },
+  {
+    name: "list_local_posts",
+    description: "Lista as postagens recentes de uma ficha do Perfil da Empresa, com estado e link de busca, para conferir se uma postagem entrou no ar.",
     inputSchema: {
       type: "object",
       properties: {
@@ -182,6 +224,39 @@ async function callTool(name, args) {
     const token = await getGoogleAccessToken(accounts[0].id);
     const media = await listGoogleMedia(token, args.locationName);
     return toolResult({ count: media.length, media });
+  }
+
+  if (name === "create_local_post") {
+    const accounts = await selectedAccounts(args.accountKey);
+    const summary = typeof args.summary === "string" ? args.summary.trim() : "";
+    if (!summary || summary.length > 1500) throw new Error("O texto da postagem deve ter entre 1 e 1.500 caracteres.");
+    if (args.scheduledTime) {
+      const parsed = new Date(args.scheduledTime);
+      if (Number.isNaN(parsed.getTime()) || parsed.getTime() <= Date.now()) {
+        throw new Error("A data e o horário do agendamento precisam estar no futuro.");
+      }
+    }
+    const token = await getGoogleAccessToken(accounts[0].id);
+    const post = await createGoogleLocalPost(token, args.locationName, {
+      summary,
+      sourceUrl: args.sourceUrl || null,
+      callToAction: args.callToAction || null,
+      scheduledTime: args.scheduledTime || null
+    });
+    return toolResult({
+      status: args.scheduledTime ? "scheduled" : "published",
+      name: post.name || null,
+      state: post.state || null,
+      searchUrl: post.searchUrl || null,
+      scheduledTime: post.scheduledTime || null
+    });
+  }
+
+  if (name === "list_local_posts") {
+    const accounts = await selectedAccounts(args.accountKey);
+    const token = await getGoogleAccessToken(accounts[0].id);
+    const posts = await listGoogleLocalPosts(token, args.locationName);
+    return toolResult({ count: posts.length, posts });
   }
 
   if (name === "publish_replies") {

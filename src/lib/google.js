@@ -344,3 +344,30 @@ export async function listGoogleMedia(token, locationName) {
   } while (pageToken);
   return media;
 }
+
+export async function createGoogleLocalPost(token, locationName, { summary, sourceUrl, callToAction, scheduledTime }) {
+  const post = {
+    languageCode: "pt-BR",
+    summary,
+    topicType: "STANDARD"
+  };
+  if (sourceUrl) post.media = [{ mediaFormat: "PHOTO", sourceUrl }];
+  if (callToAction) post.callToAction = callToAction;
+  if (scheduledTime) post.scheduledTime = scheduledTime;
+  return googlePost(GOOGLE_API + "/" + locationName + "/localPosts", token, post);
+}
+
+export async function listGoogleLocalPosts(token, locationName) {
+  const url = new URL(GOOGLE_API + "/" + locationName + "/localPosts");
+  url.searchParams.set("pageSize", "20");
+  const page = await googleGet(url, token);
+  return (page.localPosts || []).map((post) => ({
+    name: post.name || null,
+    state: post.state || null,
+    summary: post.summary || "",
+    createTime: post.createTime || null,
+    updateTime: post.updateTime || null,
+    scheduledTime: post.scheduledTime || null,
+    searchUrl: post.searchUrl || null
+  }));
+}
