@@ -77,7 +77,7 @@ send.addEventListener("click", async () => {
     try {
       status.textContent = "Enviando " + (done + 1) + " de " + items.length + "...";
       const prepared = await prepare(item.file);
-      const res = await fetch("/api/photos", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "sign-upload", token, comment: item.comment, extension: prepared.extension }) });
+      const res = await fetch("/api/media", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "sign-upload", token, comment: item.comment, extension: prepared.extension }) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.message || "Falha ao preparar o envio.");
       const up = await fetch(data.uploadUrl, { method: "PUT", headers: { "Content-Type": prepared.type, "x-upsert": "true" }, body: prepared.blob });

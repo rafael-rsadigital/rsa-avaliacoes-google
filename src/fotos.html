@@ -60,7 +60,7 @@ async function loadLocations() {
 async function loadPhotos() {
   const loc = selectedLocation(); if (!loc) return;
   $("status").textContent = "Carregando fotos...";
-  const data = await api("/api/photos", { action: "list", locationName: loc.name });
+  const data = await api("/api/media", { action: "list", locationName: loc.name });
   photos = data.photos || [];
   $("status").textContent = photos.length + " foto(s) nesta ficha." + (data.removedExpired ? " " + data.removedExpired + " expirada(s) removida(s)." : "");
   $("grid").innerHTML = "";
@@ -74,7 +74,7 @@ async function loadPhotos() {
     links[0].href = photo.url; links[1].href = photo.url;
     card.querySelector("button").onclick = async () => {
       if (!confirm("Excluir esta foto?")) return;
-      await api("/api/photos", { action: "delete", paths: [photo.path] });
+      await api("/api/media", { action: "delete", paths: [photo.path] });
       await loadPhotos();
     };
     $("grid").appendChild(card);
@@ -87,7 +87,7 @@ $("locationSelect").addEventListener("change", loadPhotos);
 $("refreshBtn").onclick = loadPhotos;
 $("linkBtn").onclick = async () => {
   const loc = selectedLocation(); if (!loc) return;
-  const data = await api("/api/photos", { action: "create-link", locationName: loc.name, accountKey: loc.accountKey, title: loc.title });
+  const data = await api("/api/media", { action: "create-link", locationName: loc.name, accountKey: loc.accountKey, title: loc.title });
   $("linkBox").innerHTML = 'Link para enviar ao cliente: <a target="_blank" rel="noopener"></a> <button id="copyBtn">Copiar</button>';
   const a = $("linkBox").querySelector("a"); a.href = data.url; a.textContent = data.url;
   $("copyBtn").onclick = () => navigator.clipboard.writeText(data.url);
@@ -97,7 +97,7 @@ $("deleteBtn").onclick = async () => {
   const selected = selectedPhotos();
   if (!selected.length) return alert("Selecione ao menos uma foto.");
   if (!confirm("Excluir " + selected.length + " foto(s)?")) return;
-  await api("/api/photos", { action: "delete", paths: selected.map(p => p.path) });
+  await api("/api/media", { action: "delete", paths: selected.map(p => p.path) });
   await loadPhotos();
 };
 $("downloadBtn").onclick = async () => {
