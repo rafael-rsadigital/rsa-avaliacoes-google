@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Enviar fotos</title>
+<meta property="og:type" content="website">
+<meta property="og:title" content="Bora por foto no Google!">
+<meta property="og:description" content="Envie as fotos da sua empresa para o perfil no Google.">
+<meta property="og:image" content="https://rsa-avaliacoes-google.vercel.app/api/media?action=banner">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://rsa-avaliacoes-google.vercel.app/api/media?action=banner">
 <style>
 *{box-sizing:border-box}
 body{font-family:system-ui,-apple-system,sans-serif;background:#f5b921;margin:0;padding:28px 16px;color:#17202b;min-height:100vh}
@@ -43,10 +49,7 @@ button.send:disabled{background:#cbd5e1;cursor:not-allowed}
 </head>
 <body>
 <div class="card">
-  <div class="banner">
-    <h2>Bora por foto no <span class="g1">G</span><span class="g2">o</span><span class="g3">o</span><span class="g4">g</span><span class="g5">l</span><span class="g6">e</span>!</h2>
-    <div class="stars">★★★★★</div>
-  </div>
+<img src="/api/media?action=banner" alt="Bora por foto no Google!" style="width:100%;display:block">
   <div class="body">
     <div id="formView">
       <h1 id="businessName">Enviar fotos</h1>

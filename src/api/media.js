@@ -1,4 +1,5 @@
 import { getGoogleAccessToken, safeEqual, hasValidSession, signState, verifyState } from "../lib/google.js";
+import { BANNER_JPEG_BASE64 } from "../lib/banner.js";
 import { cleanupOldPhotos, createSignedUpload, deletePhotos, listPhotos, publicPhotoUrl, slugifyFileName } from "../lib/photos.js";
 import { resolveGoogleLocationName } from "../lib/resolve-google-location.js";
 
@@ -74,6 +75,11 @@ async function photosHandler(req, res) {
 }
 
 export default async function handler(req, res) {
+  if (req.method === "GET" && req.query?.action === "banner") {
+    res.setHeader("Content-Type", "image/jpeg");
+    res.setHeader("Cache-Control", "public, max-age=86400");
+    return res.status(200).send(Buffer.from(BANNER_JPEG_BASE64, "base64"));
+  }
   if (req.body?.action) return photosHandler(req, res);
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST") return res.status(405).json({ message: "Método não permitido." });
