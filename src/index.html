@@ -142,7 +142,7 @@ $("pickSystemPhotoBtn").onclick=async()=>{
   try{
     const res=await fetch("/api/media",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"list",locationName:selectedLocation.name})});const data=await res.json().catch(()=>({}));if(!res.ok)throw new Error(data.message||"Não foi possível carregar as fotos. Entre na Central com a chave de configuração e tente de novo.");
     const photos=data.photos||[];
-    if(!photos.length){grid.innerHTML='<p class="pub-help">Nenhuma foto enviada por esta empresa nos últimos 21 dias. Gere o link em Fotos dos clientes.</p>';return}
+    if(!photos.length){grid.innerHTML='<p class="pub-help">Nenhuma foto enviada por esta empresa nos últimos 14 dias. Gere o link em Fotos dos clientes.</p>';return}
     grid.innerHTML="";
     photos.forEach(photo=>{
       const card=document.createElement("button");

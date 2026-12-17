@@ -87,7 +87,7 @@ export async function deletePhotos(paths) {
 
 export async function cleanupOldPhotos(prefix) {
   const photos = await listPhotos(prefix);
-  const limit = Date.now() - 21 * 24 * 60 * 60 * 1000;
+  const limit = Date.now() - 14 * 24 * 60 * 60 * 1000;
   const old = photos.filter((photo) => new Date(photo.createdAt).getTime() < limit);
   if (old.length) await deletePhotos(old.map((photo) => photo.path));
   return old.length;
