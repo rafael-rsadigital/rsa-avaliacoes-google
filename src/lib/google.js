@@ -371,3 +371,39 @@ export async function listGoogleLocalPosts(token, locationName) {
     searchUrl: post.searchUrl || null
   }));
 }
+
+function locationIdFromName(locationName) {
+  const match = String(locationName || "").match(/(locations\/[^/]+)$/);
+  if (!match) throw new Error("Ficha Google inválida.");
+  return match[1];
+}
+
+export async function getGoogleLocationServices(token, locationName) {
+  const url = new URL(BUSINESS_INFO_API + "/" + locationIdFromName(locationName));
+  url.searchParams.set("readMask", "name,title,categories,serviceItems");
+  const location = await googleGet(url, token);
+  return {
+    name: location.name || null,
+    title: location.title || null,
+    categories: location.categories || null,
+    serviceItems: location.serviceItems || []
+  };
+}
+
+export async function updateGoogleLocationServices(token, locationName, serviceItems) {
+  const url = new URL(BUSINESS_INFO_API + "/" + locationIdFromName(locationName));
+  url.searchParams.set("updateMask", "serviceItems");
+  const response = await fetch(url, {
+    method: "PATCH",
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: JSON.stringify({ serviceItems }),
+    cache: "no-store"
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw googleError(data, response.status);
+  return {
+    name: data.name || null,
+    title: data.title || null,
+    serviceItems: data.serviceItems || []
+  };
+}

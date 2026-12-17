@@ -6,6 +6,8 @@ import {
   listGoogleMedia,
   createGoogleLocalPost,
   listGoogleLocalPosts,
+  getGoogleLocationServices,
+  updateGoogleLocationServices,
   publishGoogleReply,
   safeEqual
 } from "../lib/google.js";
@@ -99,6 +101,71 @@ const TOOLS = [
       additionalProperties: false
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+  },
+  {
+    name: "list_location_services",
+    description: "Lista categorias e serviços atuais de uma ficha do Perfil da Empresa. Use antes de alterar serviços para preservar os existentes.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        accountKey: { type: "string", description: "Identificador retornado por list_google_accounts." },
+        locationName: { type: "string", description: "Recurso completo da ficha retornado por list_locations." }
+      },
+      required: ["accountKey", "locationName"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+  },
+  {
+    name: "update_location_services",
+    description: "SUBSTITUI a lista completa de serviços de uma ficha do Perfil da Empresa. Só chame depois que o usuário aprovar a lista final exata, incluindo os serviços atuais que devem permanecer. Cada item é um serviço livre com freeFormServiceItem.category e freeFormServiceItem.label.displayName, com description e price opcionais.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        accountKey: { type: "string", description: "Identificador retornado por list_google_accounts." },
+        locationName: { type: "string", description: "Recurso completo da ficha retornado por list_locations." },
+        serviceItems: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              freeFormServiceItem: {
+                type: "object",
+                properties: {
+                  category: { type: "string", description: "Categoria principal da ficha, por exemplo categories/gcid:lawyer." },
+                  label: {
+                    type: "object",
+                    properties: {
+                      displayName: { type: "string" },
+                      description: { type: "string" },
+                      languageCode: { type: "string" }
+                    },
+                    required: ["displayName"],
+                    additionalProperties: false
+                  }
+                },
+                required: ["category", "label"],
+                additionalProperties: false
+              },
+              price: {
+                type: "object",
+                properties: {
+                  currencyCode: { type: "string" },
+                  units: { type: "string" },
+                  nanos: { type: "integer" }
+                },
+                additionalProperties: false
+              }
+            },
+            required: ["freeFormServiceItem"],
+            additionalProperties: false
+          }
+        }
+      },
+      required: ["accountKey", "locationName", "serviceItems"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
   },
   {
     name: "publish_replies",
@@ -257,6 +324,19 @@ async function callTool(name, args) {
     const token = await getGoogleAccessToken(accounts[0].id);
     const posts = await listGoogleLocalPosts(token, args.locationName);
     return toolResult({ count: posts.length, posts });
+  }
+
+  if (name === "list_location_services") {
+    const accounts = await selectedAccounts(args.accountKey);
+    const token = await getGoogleAccessToken(accounts[0].id);
+    return toolResult(await getGoogleLocationServices(token, args.locationName));
+  }
+
+  if (name === "update_location_services") {
+    if (!Array.isArray(args.serviceItems)) throw new Error("Informe a lista completa de serviços.");
+    const accounts = await selectedAccounts(args.accountKey);
+    const token = await getGoogleAccessToken(accounts[0].id);
+    return toolResult(await updateGoogleLocationServices(token, args.locationName, args.serviceItems));
   }
 
   if (name === "publish_replies") {
