@@ -39,7 +39,7 @@
 </div>
 <section id="publicationsSection" class="hidden">
 <div class="section-title">Publicar foto no Google</div>
-<p class="pub-help">Cole o link público gerado pelo Manus. A imagem permanece armazenada no Manus; o RSA Digital envia o link ao Google.</p>
+<p class="pub-help">Escolha uma foto enviada pelo cliente ou cole um link público de imagem.</p><div class="field-row"><button class="btn secondary" id="pickSystemPhotoBtn" type="button">Escolher foto enviada pelo cliente</button></div><div id="systemPhotosGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin:12px 0"></div>
 <div class="field">
 <label for="pubImageUrl">Link público da imagem</label>
 <input id="pubImageUrl" type="url" inputmode="url" placeholder="https://..." autocomplete="url">
@@ -134,5 +134,32 @@ document.querySelectorAll("[data-filter]").forEach(b=>b.onclick=()=>{filterMode=
 $("disconnectBtn").onclick=async()=>{await fetch("/api/session",{method:"DELETE"}).catch(()=>{});window.rsaSession=false;accessToken=null;locations=[];reviews=[];selectedLocation=null;window.dispatchEvent(new Event("rsa:locations-updated"));$("appBox").classList.add("hidden");$("loginBox").classList.remove("hidden");$("sessionStatus").textContent="Conexão encerrada";$("connectBtn").disabled=false;clearNotice();$("locationSelect").innerHTML='<option value="">Selecione uma empresa</option>';render()};
 init();
 </script>
-  <script src="/navigation.js"></script>
+  <script src="/navigation.js">
+$("pickSystemPhotoBtn").onclick=async()=>{
+  const grid=$("systemPhotosGrid");
+  if(!selectedLocation){grid.innerHTML='<p class="pub-help">Selecione uma empresa primeiro.</p>';return}
+  grid.innerHTML='<p class="pub-help">Carregando fotos desta empresa...</p>';
+  try{
+    const data=await api("/api/media",{action:"list",locationName:selectedLocation.name});
+    const photos=data.photos||[];
+    if(!photos.length){grid.innerHTML='<p class="pub-help">Nenhuma foto enviada por esta empresa nos últimos 21 dias. Gere o link em Fotos dos clientes.</p>';return}
+    grid.innerHTML="";
+    photos.forEach(photo=>{
+      const card=document.createElement("button");
+      card.type="button";
+      card.style.cssText="background:none;border:1px solid #d7dee8;border-radius:12px;padding:6px;cursor:pointer;text-align:left";
+      card.innerHTML='<img alt="" style="width:100%;height:96px;object-fit:cover;border-radius:8px"><span style="display:block;font-size:11px;margin-top:5px;overflow-wrap:anywhere"></span>';
+      card.querySelector("img").src=photo.url;
+      card.querySelector("span").textContent=photo.name;
+      card.onclick=()=>{
+        $("pubImageUrl").value=photo.url;
+        $("pubImageUrl").dispatchEvent(new Event("input",{bubbles:true}));
+        grid.querySelectorAll("button").forEach(b=>b.style.outline="");
+        card.style.outline="3px solid #d9a441";
+      };
+      grid.appendChild(card);
+    });
+  }catch(e){grid.innerHTML='<p class="pub-help">'+e.message+'</p>'}
+};
+</script>
 </body></html>
