@@ -3,6 +3,7 @@ import {
   listGoogleOAuthAccounts,
   listGoogleLocations,
   listGoogleReviews,
+  listGoogleMedia,
   publishGoogleReply,
   safeEqual
 } from "../lib/google.js";
@@ -39,6 +40,20 @@ const TOOLS = [
         maxResults: { type: "integer", minimum: 1, maximum: 300, default: 200 },
         includeAnswered: { type: "boolean", description: "Opcional: quando true, inclui avaliações já respondidas, da mais recente para a mais antiga. Útil para consultar a última avaliação de uma ficha." }
       },
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+  },
+  {
+    name: "list_location_media",
+    description: "Lista as fotos e vídeos já publicados na galeria de uma ficha do Perfil da Empresa, com URLs para visualização. Use para escolher uma foto existente da ficha para uma postagem.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        accountKey: { type: "string", description: "Identificador retornado por list_google_accounts." },
+        locationName: { type: "string", description: "Recurso completo da ficha retornado por list_locations." }
+      },
+      required: ["accountKey", "locationName"],
       additionalProperties: false
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true }
@@ -160,6 +175,13 @@ async function callTool(name, args) {
       truncated: reviews.length >= maxResults,
       reviews
     });
+  }
+
+  if (name === "list_location_media") {
+    const accounts = await selectedAccounts(args.accountKey);
+    const token = await getGoogleAccessToken(accounts[0].id);
+    const media = await listGoogleMedia(token, args.locationName);
+    return toolResult({ count: media.length, media });
   }
 
   if (name === "publish_replies") {

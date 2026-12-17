@@ -319,3 +319,28 @@ export async function publishGoogleReply(token, reviewName, comment) {
   await googlePost(GOOGLE_API + "/" + reviewName + "/reply", token, { comment }, "PUT");
   return { reviewName, status: "published" };
 }
+
+export async function listGoogleMedia(token, locationName) {
+  const media = [];
+  let pageToken = "";
+  do {
+    const url = new URL(GOOGLE_API + "/" + locationName + "/media");
+    url.searchParams.set("pageSize", "100");
+    if (pageToken) url.searchParams.set("pageToken", pageToken);
+    const page = await googleGet(url, token);
+    for (const item of page.mediaItems || []) {
+      media.push({
+        name: item.name || null,
+        mediaFormat: item.mediaFormat || null,
+        category: item.locationAssociation?.category || null,
+        googleUrl: item.googleUrl || null,
+        thumbnailUrl: item.thumbnailUrl || null,
+        sourceUrl: item.sourceUrl || null,
+        createTime: item.createTime || null,
+        description: item.description || ""
+      });
+    }
+    pageToken = page.nextPageToken || "";
+  } while (pageToken);
+  return media;
+}
