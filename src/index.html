@@ -132,9 +132,6 @@ $("publishMediaBtn").onclick=async()=>{
 
 document.querySelectorAll("[data-filter]").forEach(b=>b.onclick=()=>{filterMode=b.dataset.filter;document.querySelectorAll("[data-filter]").forEach(x=>x.classList.toggle("active",x===b));render()});
 $("disconnectBtn").onclick=async()=>{await fetch("/api/session",{method:"DELETE"}).catch(()=>{});window.rsaSession=false;accessToken=null;locations=[];reviews=[];selectedLocation=null;window.dispatchEvent(new Event("rsa:locations-updated"));$("appBox").classList.add("hidden");$("loginBox").classList.remove("hidden");$("sessionStatus").textContent="Conexão encerrada";$("connectBtn").disabled=false;clearNotice();$("locationSelect").innerHTML='<option value="">Selecione uma empresa</option>';render()};
-init();
-</script>
-  <script src="/navigation.js">
 $("pickSystemPhotoBtn").onclick=async()=>{
   const grid=$("systemPhotosGrid");
   if(!selectedLocation){grid.innerHTML='<p class="pub-help">Selecione uma empresa primeiro.</p>';return}
@@ -161,5 +158,8 @@ $("pickSystemPhotoBtn").onclick=async()=>{
     });
   }catch(e){grid.innerHTML='<p class="pub-help">'+e.message+'</p>'}
 };
+init();
+</script>
+  <script src="/navigation.js">
 </script>
 </body></html>
