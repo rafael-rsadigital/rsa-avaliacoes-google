@@ -54,8 +54,8 @@ export function verifyState(state) {
 }
 
 export function safeEqual(a, b) {
-  const left = Buffer.from(String(a || ""));
-  const right = Buffer.from(String(b || ""));
+  const left = Buffer.from(String(a || "").trim());
+  const right = Buffer.from(String(b || "").trim());
   return left.length === right.length && left.length > 0 && timingSafeEqual(left, right);
 }
 
