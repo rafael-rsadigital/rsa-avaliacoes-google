@@ -5,94 +5,165 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Enviar fotos</title>
 <style>
-body{font-family:system-ui,sans-serif;background:#0b1726;color:#eef3f8;margin:0;padding:24px}
-.wrap{max-width:720px;margin:0 auto}
-.card{background:#122238;border:1px solid #263a52;border-radius:16px;padding:20px;margin:16px 0}
-button{background:#d9a441;color:#17202b;border:0;border-radius:10px;padding:13px 20px;font-weight:700;cursor:pointer}
-button:disabled{opacity:.5}
-input[type=text]{width:100%;box-sizing:border-box;background:#0b1726;border:1px solid #354960;border-radius:9px;padding:11px;color:#eef3f8;margin-top:8px}
-.item{display:flex;gap:14px;align-items:center;margin:14px 0}
-.item img{width:84px;height:84px;object-fit:cover;border-radius:10px;background:#263a52}
-.item div{flex:1}
-small{color:#9fb0c3}
-.ok{color:#7fd6a4}.err{color:#ff9c9c}
+*{box-sizing:border-box}
+body{font-family:system-ui,-apple-system,sans-serif;background:#f5b921;margin:0;padding:28px 16px;color:#17202b;min-height:100vh}
+.card{max-width:560px;margin:0 auto;background:#fff;border-radius:22px;box-shadow:0 18px 45px rgba(0,0,0,.18);overflow:hidden}
+.banner{padding:30px 28px 8px;text-align:left;position:relative}
+.banner h2{margin:0;font-size:34px;line-height:1.08;font-weight:900;color:#12284b;letter-spacing:-.5px}
+.banner .g1{color:#4285f4}.banner .g2{color:#ea4335}.banner .g3{color:#fbbc05}.banner .g4{color:#4285f4}.banner .g5{color:#34a853}.banner .g6{color:#ea4335}
+.stars{color:#f5b921;font-size:20px;letter-spacing:3px;margin-top:8px}
+.body{padding:10px 28px 28px}
+h1{font-size:27px;margin:8px 0 4px}
+.sub{color:#5b6b7c;margin:0 0 20px}
+label.title{font-weight:700;display:block;margin-bottom:10px}
+label.title span{color:#4285f4}
+.drop{border:2px dashed #c4cedb;background:#f7f9fc;border-radius:16px;padding:34px 18px;text-align:center;cursor:pointer;transition:.15s}
+.drop:hover,.drop.over{border-color:#4285f4;background:#eef4ff}
+.drop .icon{font-size:38px;color:#8aa0b8}
+.drop strong{display:block;margin-top:8px}
+.drop small{color:#7a8a9c;display:block;margin-top:5px}
+.item{display:flex;gap:12px;align-items:center;margin-top:14px;background:#f7f9fc;border:1px solid #e2e8f0;border-radius:14px;padding:10px}
+.item img{width:72px;height:72px;object-fit:cover;border-radius:10px;background:#e2e8f0;flex:none}
+.item .fields{flex:1;min-width:0}
+.item .name{font-size:13px;color:#5b6b7c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item input{width:100%;border:1px solid #cbd5e1;border-radius:9px;padding:10px;margin-top:6px;font-size:15px}
+.remove{background:none;border:0;color:#b91c1c;font-size:20px;cursor:pointer;padding:6px}
+.footer{display:flex;justify-content:space-between;align-items:center;margin-top:22px;gap:12px}
+.count{color:#5b6b7c;font-size:14px}
+button.send{background:#12284b;color:#fff;border:0;border-radius:12px;padding:14px 26px;font-weight:800;font-size:16px;cursor:pointer}
+button.send:disabled{background:#cbd5e1;cursor:not-allowed}
+.progress{height:10px;background:#e2e8f0;border-radius:99px;overflow:hidden;margin-top:18px;display:none}
+.progress div{height:100%;background:#34a853;width:0;transition:width .25s}
+#status{margin-top:14px;font-weight:600}
+.ok{color:#15803d}.err{color:#b91c1c}
+.success{text-align:center;padding:20px 0 6px;display:none}
+.success .check{width:74px;height:74px;border-radius:50%;background:#dcfce7;color:#15803d;font-size:40px;line-height:74px;margin:0 auto 14px}
+.credit{text-align:center;color:rgba(0,0,0,.55);font-size:13px;margin-top:18px;font-weight:600}
 </style>
 </head>
 <body>
-<div class="wrap">
-<h1>Enviar fotos</h1>
-<p>Selecione as fotos e, se quiser, escreva um comentário curto em cada uma. O comentário vira o nome do arquivo.</p>
 <div class="card">
-<input type="file" id="files" accept="image/*,.heic,.heif" multiple>
-<div id="list"></div>
-<p id="status"></p>
-<button id="send" disabled>Enviar fotos</button>
+  <div class="banner">
+    <h2>Bora por foto no <span class="g1">G</span><span class="g2">o</span><span class="g3">o</span><span class="g4">g</span><span class="g5">l</span><span class="g6">e</span>!</h2>
+    <div class="stars">★★★★★</div>
+  </div>
+  <div class="body">
+    <div id="formView">
+      <h1 id="businessName">Enviar fotos</h1>
+      <p class="sub">Suas fotos ajudam novos clientes a conhecer a empresa no Google.</p>
+      <label class="title">Clique abaixo para inserir suas fotos <span>*</span></label>
+      <div class="drop" id="drop">
+        <div class="icon">☁</div>
+        <strong>Clique para escolher ou arraste aqui</strong>
+        <small>Tamanho máximo: 15 MB por foto</small>
+        <small>JPG, PNG, WEBP ou HEIC · você pode selecionar várias fotos</small>
+      </div>
+      <input type="file" id="files" accept="image/*,.heic,.heif" multiple hidden>
+      <div id="list"></div>
+      <div class="progress" id="progress"><div id="progressBar"></div></div>
+      <p id="status"></p>
+      <div class="footer">
+        <span class="count" id="count">Nenhuma foto selecionada</span>
+        <button class="send" id="send" disabled>Enviar ›</button>
+      </div>
+    </div>
+    <div class="success" id="successView">
+      <div class="check">✓</div>
+      <h1>Fotos enviadas!</h1>
+      <p class="sub">Obrigado. As fotos já foram recebidas e serão usadas no perfil da empresa no Google.</p>
+      <button class="send" id="again">Enviar mais fotos</button>
+    </div>
+  </div>
 </div>
-</div>
+<p class="credit">RSA Digital Consultoria</p>
 <script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
 <script>
 const token = new URLSearchParams(location.search).get("token") || "";
-const filesInput = document.getElementById("files");
-const list = document.getElementById("list");
-const status = document.getElementById("status");
-const send = document.getElementById("send");
+const $ = id => document.getElementById(id);
 let items = [];
+try {
+  const payload = JSON.parse(atob(token.split(".")[0].replace(/-/g, "+").replace(/_/g, "/")));
+  if (payload.title) { $("businessName").textContent = payload.title; document.title = "Envio de fotos — " + payload.title; }
+} catch {}
 
-filesInput.addEventListener("change", () => {
-  items = [...filesInput.files].filter(f => f.type.startsWith("image/") || /\.hei[cf]$/i.test(f.name)).map(file => ({ file, comment: "" }));
-  list.innerHTML = "";
+function render() {
+  $("list").innerHTML = "";
   items.forEach((item, index) => {
     const row = document.createElement("div"); row.className = "item";
     const img = document.createElement("img");
     if (!/\.hei[cf]$/i.test(item.file.name)) img.src = URL.createObjectURL(item.file);
-    const box = document.createElement("div");
-    box.innerHTML = "<strong></strong><br><small></small>";
-    box.querySelector("strong").textContent = item.file.name;
-    box.querySelector("small").textContent = "Comentário opcional, vira o nome do arquivo";
+    const fields = document.createElement("div"); fields.className = "fields";
+    fields.innerHTML = '<div class="name"></div>';
+    fields.querySelector(".name").textContent = item.file.name;
     const input = document.createElement("input");
-    input.type = "text"; input.placeholder = "Ex.: fachada da loja";
+    input.type = "text"; input.placeholder = "Comentário opcional. Ex.: fachada da loja";
+    input.value = item.comment;
     input.addEventListener("input", () => items[index].comment = input.value);
-    box.appendChild(input);
-    row.append(img, box);
-    list.appendChild(row);
+    fields.appendChild(input);
+    const remove = document.createElement("button");
+    remove.className = "remove"; remove.type = "button"; remove.textContent = "×"; remove.title = "Remover foto";
+    remove.onclick = () => { items.splice(index, 1); render(); };
+    row.append(img, fields, remove);
+    $("list").appendChild(row);
   });
-  send.disabled = !items.length;
-  status.textContent = items.length ? items.length + " foto(s) selecionada(s)." : "Selecione ao menos uma foto.";
-});
+  $("count").textContent = items.length ? items.length + " foto(s) selecionada(s)" : "Nenhuma foto selecionada";
+  $("send").disabled = !items.length;
+}
+function addFiles(fileList) {
+  const accepted = [...fileList].filter(f => (f.type.startsWith("image/") || /\.hei[cf]$/i.test(f.name)) && f.size <= 15 * 1024 * 1024);
+  const rejected = fileList.length - accepted.length;
+  items.push(...accepted.map(file => ({ file, comment: "" })));
+  $("status").innerHTML = rejected ? '<span class="err">' + rejected + " arquivo(s) ignorado(s): envie apenas fotos de até 15 MB.</span>" : "";
+  render();
+}
+$("drop").addEventListener("click", () => $("files").click());
+$("files").addEventListener("change", e => { addFiles(e.target.files); e.target.value = ""; });
+["dragover", "dragenter"].forEach(ev => $("drop").addEventListener(ev, e => { e.preventDefault(); $("drop").classList.add("over"); }));
+["dragleave", "drop"].forEach(ev => $("drop").addEventListener(ev, e => { e.preventDefault(); $("drop").classList.remove("over"); }));
+$("drop").addEventListener("drop", e => addFiles(e.dataTransfer.files));
 
 async function prepare(file) {
   if (/\.hei[cf]$/i.test(file.name) || /hei[cf]/i.test(file.type)) {
     const converted = await heic2any({ blob: file, toType: "image/jpeg", quality: 0.9 });
-    const blob = Array.isArray(converted) ? converted[0] : converted;
-    return { blob, extension: "jpg", type: "image/jpeg" };
+    return { blob: Array.isArray(converted) ? converted[0] : converted, extension: "jpg", type: "image/jpeg" };
   }
-  const ext = (file.name.split(".").pop() || "jpg").toLowerCase();
-  return { blob: file, extension: ext, type: file.type || "image/jpeg" };
+  return { blob: file, extension: (file.name.split(".").pop() || "jpg").toLowerCase(), type: file.type || "image/jpeg" };
 }
 
-send.addEventListener("click", async () => {
-  send.disabled = true;
+$("send").addEventListener("click", async () => {
+  $("send").disabled = true;
+  $("progress").style.display = "block";
   let done = 0;
   for (const item of items) {
     try {
-      status.textContent = "Enviando " + (done + 1) + " de " + items.length + "...";
+      $("status").textContent = "Enviando foto " + (done + 1) + " de " + items.length + "...";
       const prepared = await prepare(item.file);
       const res = await fetch("/api/media", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "sign-upload", token, comment: item.comment, extension: prepared.extension }) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.message || "Falha ao preparar o envio.");
       const up = await fetch(data.uploadUrl, { method: "PUT", headers: { "Content-Type": prepared.type, "x-upsert": "true" }, body: prepared.blob });
-      if (!up.ok) throw new Error("Falha ao enviar " + item.file.name + ".");
+      if (!up.ok) throw new Error("Falha ao enviar " + item.file.name + ". Tente novamente.");
       done++;
+      $("progressBar").style.width = Math.round(done / items.length * 100) + "%";
     } catch (error) {
-      status.innerHTML = '<span class="err">' + error.message + "</span>";
-      send.disabled = false;
+      $("status").innerHTML = '<span class="err">' + error.message + "</span>";
+      $("send").disabled = false;
       return;
     }
   }
-  status.innerHTML = '<span class="ok">Fotos enviadas com sucesso. Obrigado.</span>';
-  items = []; filesInput.value = ""; list.innerHTML = "";
+  items = []; render();
+  $("formView").style.display = "none";
+  $("successView").style.display = "block";
 });
-if (!token) { status.innerHTML = '<span class="err">Link inválido. Peça um novo link de envio.</span>'; filesInput.disabled = true; }
+$("again").onclick = () => {
+  $("successView").style.display = "none";
+  $("formView").style.display = "block";
+  $("progress").style.display = "none";
+  $("progressBar").style.width = "0";
+  $("status").textContent = "";
+};
+if (!token) $("status").innerHTML = '<span class="err">Link inválido. Peça um novo link de envio.</span>';
+render();
 </script>
 </body>
 </html>
