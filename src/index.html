@@ -71,7 +71,7 @@
 <div class="foot">Ferramenta interna <strong>RSA Digital</strong> · Conexão direta com as APIs oficiais do Google</div>
 </div>
 <script>
-let accessToken=null, locations=[], reviews=[], filterMode="pending", selectedLocation=null, tokenClient=null;
+let accessToken=null, locations=[], reviews=[], filterMode="pending", selectedLocation=null, tokenClient=null, selectedSystemPhotos=[];
 const $=id=>document.getElementById(id);
 function notice(msg,type="info"){const el=$("notice");el.textContent=msg;el.className="notice show "+type}
 function clearNotice(){$("notice").className="notice"}
@@ -100,9 +100,9 @@ $("pubSummary").oninput=()=>$("pubCharCount").textContent=String($("pubSummary")
 $("pubCta").onchange=()=>{const needsUrl=$("pubCta").value!==""&&$("pubCta").value!=="CALL";$("pubCtaUrlField").classList.toggle("hidden",!needsUrl)};
 $("publishMediaBtn").onclick=async()=>{
   if(!selectedLocation){notice("Selecione uma empresa antes de publicar.","error");return}
-  const sourceUrl=$("pubImageUrl").value.trim();
-  let imageUrl;try{imageUrl=new URL(sourceUrl)}catch{notice("Cole um link público válido para a imagem.","error");return}
-  if(imageUrl.protocol!=="https:"){notice("O link da imagem precisa começar com https://.","error");return}
+  const sourceUrls=selectedSystemPhotos.length?[...selectedSystemPhotos]:[$("pubImageUrl").value.trim()];
+  for(const sourceUrl of sourceUrls){let imageUrl;try{imageUrl=new URL(sourceUrl)}catch{notice("Cole um link público válido para a imagem.","error");return}
+  if(imageUrl.protocol!=="https:"){notice("O link da imagem precisa começar com https://.","error");return}}
   const isPost=$("pubDestination").value==="post";
   const summary=$("pubSummary").value.trim();
   const actionType=$("pubCta").value;
@@ -115,16 +115,21 @@ $("publishMediaBtn").onclick=async()=>{
   if(isPost&&actionType&&actionType!=="CALL"){let parsed;try{parsed=new URL(actionUrl)}catch{}if(!parsed||parsed.protocol!=="https:"){notice("Informe um link HTTPS válido para o botão.","error");$("pubCtaUrl").focus();return}}
   const ctaLabel=actionType?$("pubCta").selectedOptions[0].textContent:"sem botão";
   const scheduleLabel=shouldSchedule?"\nAgendada para: "+new Date(scheduledTime).toLocaleString("pt-BR"):"";
-  const confirmation="Confirma "+(shouldSchedule?"o agendamento de uma atualização": "a publicação de "+(isPost?"uma atualização":"uma foto na galeria"))+" para "+(selectedLocation.title||"a empresa selecionada")+"?"+(isPost?"\n\nTexto: "+summary+"\nBotão: "+ctaLabel:"\nCategoria: "+$("pubCategory").selectedOptions[0].textContent)+scheduleLabel+"\n\n"+(shouldSchedule?"O Google publicará o conteúdo na data e horário escolhidos.":"Esta ação publicará o conteúdo no Perfil da Empresa Google.");
+  const confirmation="Confirma "+(shouldSchedule?"o agendamento de "+sourceUrls.length+" atualização(ões)": "a publicação de "+sourceUrls.length+" "+(isPost?"atualização(ões)":"foto(s) na galeria"))+" para "+(selectedLocation.title||"a empresa selecionada")+"?"+(isPost?"\n\nTexto: "+summary+"\nBotão: "+ctaLabel:"\nCategoria: "+$("pubCategory").selectedOptions[0].textContent)+scheduleLabel+"\n\n"+(shouldSchedule?"O Google publicará o conteúdo na data e horário escolhidos.":"Esta ação publicará o conteúdo no Perfil da Empresa Google.");
   if(!confirm(confirmation))return;
   const button=$("publishMediaBtn");button.disabled=true;button.textContent="Publicando…";$("pubResult").classList.add("hidden");clearNotice();
   try{
-    const result=isPost
-      ?await api("/api/local-posts",{locationName:selectedLocation.name,...(selectedLocation.accountKey?{accountKey:selectedLocation.accountKey}:{}),sourceUrl,summary,callToAction:actionType?{actionType,...(actionType==="CALL"?{}:{url:actionUrl})}:null,...(scheduledTime?{scheduledTime}:{})})
-      :await api("/api/media",{locationName:selectedLocation.name,...(selectedLocation.accountKey?{accountKey:selectedLocation.accountKey}:{}),sourceUrl,category:$("pubCategory").value});
+    let result=null;
+    for(let i=0;i<sourceUrls.length;i++){
+      button.textContent="Publicando "+(i+1)+" de "+sourceUrls.length+"…";
+      const sourceUrl=sourceUrls[i];
+      result=isPost
+        ?await api("/api/local-posts",{locationName:selectedLocation.name,...(selectedLocation.accountKey?{accountKey:selectedLocation.accountKey}:{}),sourceUrl,summary,callToAction:actionType?{actionType,...(actionType==="CALL"?{}:{url:actionUrl})}:null,...(scheduledTime?{scheduledTime}:{})})
+        :await api("/api/media",{locationName:selectedLocation.name,...(selectedLocation.accountKey?{accountKey:selectedLocation.accountKey}:{}),sourceUrl,category:$("pubCategory").value});
+    }
     const item=isPost?result.post:result.media;
     const link=item?.searchUrl||item?.googleUrl||"";
-    $("pubResult").textContent=(result.message||"Publicação concluída.")+(item?.state?"\nStatus: "+(item.state==="SCHEDULED"?"Programada":item.state):"")+(item?.scheduledTime?"\nData programada: "+new Date(item.scheduledTime).toLocaleString("pt-BR"):"")+(item?.name?"\nIdentificador Google: "+item.name:"")+(link?"\nLink: "+link:"");
+    $("pubResult").textContent=sourceUrls.length+" item(ns) publicado(s). "+(result.message||"Publicação concluída.")+(item?.state?"\nStatus: "+(item.state==="SCHEDULED"?"Programada":item.state):"")+(item?.scheduledTime?"\nData programada: "+new Date(item.scheduledTime).toLocaleString("pt-BR"):"")+(item?.name?"\nIdentificador Google: "+item.name:"")+(link?"\nLink: "+link:"");
     $("pubResult").classList.remove("hidden");notice(result.message||"Publicação concluída no Google.","ok");
   }catch(error){notice(error.message||"Não foi possível publicar no Google.","error")}
   finally{button.disabled=false;button.textContent=shouldSchedule?"Revisar e programar":"Revisar e publicar"}
@@ -149,10 +154,12 @@ $("pickSystemPhotoBtn").onclick=async()=>{
       card.querySelector("img").src=photo.url;
       card.querySelector("span").textContent=photo.name;
       card.onclick=()=>{
-        $("pubImageUrl").value=photo.url;
+        const idx=selectedSystemPhotos.indexOf(photo.url);
+        if(idx>=0){selectedSystemPhotos.splice(idx,1);card.style.outline=""}
+        else{selectedSystemPhotos.push(photo.url);card.style.outline="3px solid #d9a441"}
+        $("pubImageUrl").value=selectedSystemPhotos[0]||"";
         $("pubImageUrl").dispatchEvent(new Event("input",{bubbles:true}));
-        grid.querySelectorAll("button").forEach(b=>b.style.outline="");
-        card.style.outline="3px solid #d9a441";
+        $("pickSystemPhotoBtn").textContent=selectedSystemPhotos.length?selectedSystemPhotos.length+" foto(s) selecionada(s). Clique para atualizar a lista":"Escolher foto enviada pelo cliente";
       };
       grid.appendChild(card);
     });
