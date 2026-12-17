@@ -155,7 +155,7 @@ export async function exchangeGoogleCode(code, redirectUri, account = {}) {
     })
   });
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error_description || data.error || "Não foi possível concluir a autorização Google.");
+  if (!response.ok) throw new Error("Autorização Google recusada: " + (data.error || "erro") + (data.error_description ? " - " + data.error_description : "") + " (HTTP " + response.status + ")");
   if (!data.refresh_token) throw new Error("O Google não retornou refresh token. Revogue o acesso anterior do app RSA Digital e tente conectar novamente com consentimento.");
   await saveRefreshToken(
     data.refresh_token,
@@ -178,7 +178,7 @@ export async function getGoogleAccessToken(accountKey) {
     })
   });
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error_description || data.error || "Não foi possível renovar a autorização Google.");
+  if (!response.ok) throw new Error("Renovação da autorização Google recusada: " + (data.error || "erro") + (data.error_description ? " - " + data.error_description : "") + " (HTTP " + response.status + ")");
   return data.access_token;
 }
 
