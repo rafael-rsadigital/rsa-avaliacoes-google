@@ -407,3 +407,28 @@ export async function updateGoogleLocationServices(token, locationName, serviceI
     serviceItems: data.serviceItems || []
   };
 }
+
+const SESSION_COOKIE = "rsa_session";
+const SESSION_DAYS = 30;
+
+export function createSessionCookie() {
+  const exp = Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000;
+  const value = signState({ scope: "central", exp });
+  return SESSION_COOKIE + "=" + value + "; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=" + SESSION_DAYS * 24 * 60 * 60;
+}
+
+export function clearSessionCookie() {
+  return SESSION_COOKIE + "=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0";
+}
+
+export function hasValidSession(req) {
+  const cookie = String(req.headers.cookie || "");
+  const match = cookie.split(";").map((part) => part.trim()).find((part) => part.startsWith(SESSION_COOKIE + "="));
+  if (!match) return false;
+  try {
+    const payload = verifyState(match.slice(SESSION_COOKIE.length + 1));
+    return payload.scope === "central";
+  } catch {
+    return false;
+  }
+}

@@ -1,4 +1,4 @@
-import { getGoogleAccessToken, safeEqual } from "../lib/google.js";
+import { getGoogleAccessToken, safeEqual, hasValidSession } from "../lib/google.js";
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST") return res.status(405).json({ message: "Método não permitido." });
@@ -7,7 +7,7 @@ export default async function handler(req, res) {
   const suppliedLocationName = req.body?.locationName;
   const bearerToken = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
 
-  if (accountKey && (!process.env.GOOGLE_CONNECT_SECRET || !safeEqual(req.body?.key, process.env.GOOGLE_CONNECT_SECRET))) {
+  if (accountKey && !hasValidSession(req) && (!process.env.GOOGLE_CONNECT_SECRET || !safeEqual(req.body?.key, process.env.GOOGLE_CONNECT_SECRET))) {
     return res.status(401).json({ message: "Chave administrativa inválida para esta conta Google." });
   }
   if (!accountKey && !bearerToken) return res.status(401).json({ message: "Conecte sua conta Google novamente." });
