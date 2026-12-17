@@ -1,4 +1,5 @@
 import { getGoogleAccessToken, hasValidSession, listGoogleLocalPosts, listGoogleLocations, listGoogleOAuthAccounts, listGoogleReviews, safeEqual } from "../lib/google.js";
+import { listPhotos } from "../lib/photos.js";
 
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
@@ -11,6 +12,7 @@ export default async function handler(req, res) {
     const pending = [];
     const scheduled = [];
     const health = [];
+    const recentPhotos = [];
     let locationsCount = 0;
     for (const account of accounts) {
       const ageDays = Math.floor((Date.now() - new Date(account.createdAt).getTime()) / 86400000);
@@ -26,6 +28,16 @@ export default async function handler(req, res) {
             try {
               const reviews = await listGoogleReviews(token, location, true);
               for (const review of reviews) pending.push({ ...review, accountKey: account.id });
+            } catch {}
+            try {
+              const folder = String(location.name).match(/locations\/([^/]+)$/)?.[1];
+              if (folder) {
+                const photos = await listPhotos(folder);
+                const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+                for (const photo of photos) {
+                  if (new Date(photo.createdAt).getTime() >= weekAgo) recentPhotos.push({ ...photo, businessName: location.title });
+                }
+              }
             } catch {}
             try {
               const posts = await listGoogleLocalPosts(token, location.name);
@@ -47,6 +59,7 @@ export default async function handler(req, res) {
       pendingCount: pending.length,
       pendingRecent: pending.slice(0, 30),
       scheduled: scheduled.slice(0, 30),
+      recentPhotos: recentPhotos.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 20),
       health,
       generatedAt: new Date().toISOString()
     });

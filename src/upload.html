@@ -82,7 +82,7 @@ const token = new URLSearchParams(location.search).get("token") || "";
 const $ = id => document.getElementById(id);
 let items = [];
 try {
-  const payload = JSON.parse(atob(token.split(".")[0].replace(/-/g, "+").replace(/_/g, "/")));
+  const payload = JSON.parse(decodeURIComponent(escape(atob(token.split(".")[0].replace(/-/g, "+").replace(/_/g, "/")))));
   if (payload.title) { $("businessName").textContent = payload.title; document.title = "Envio de fotos — " + payload.title; }
 } catch {}
 

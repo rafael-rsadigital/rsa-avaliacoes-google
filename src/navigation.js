@@ -81,7 +81,7 @@
   dashboard.className = "nav-dashboard";
   dashboard.innerHTML = `
     <div class="nav-dashboard-grid">
-      <article class="nav-dashboard-card"><h3>Empresas</h3><p id="navCompanySummary">Conecte uma conta Google para carregar as fichas disponíveis.</p><button class="btn secondary" type="button" data-go="companies">Ver empresas</button></article>
+      <article class="nav-dashboard-card"><h3>Empresas</h3><p id="navCompanySummary">Conecte uma conta Google para carregar as fichas disponíveis.</p><div id="navRecentPhotos"></div><button class="btn secondary" type="button" data-go="companies">Ver empresas</button></article>
       <article class="nav-dashboard-card"><h3>Avaliações pendentes</h3><p id="navPendingSummary">Carregando pendências de todas as fichas.</p><div id="navPendingList"></div><button class="btn secondary" type="button" data-go="reviews">Abrir avaliações</button></article>
       <article class="nav-dashboard-card"><h3>Postagens agendadas</h3><p id="navScheduledSummary">Carregando a fila de postagens.</p><div id="navScheduledList"></div><button class="btn secondary" type="button" data-go="publications">Abrir publicações</button></article>
       <article class="nav-dashboard-card"><h3>Saúde do sistema</h3><p id="navHealthSummary">Verificando contas e conexões.</p><div id="navHealthList"></div><button class="btn secondary" type="button" data-go="accounts">Gerenciar contas</button></article>
@@ -151,6 +151,13 @@
       if (healthSummary) healthSummary.textContent = errors.length ? "Atenção: " + errors.length + " conta(s) com problema." : "Contas conectadas e respondendo.";
       if (healthList) healthList.innerHTML = (data.health || []).map(h =>
         '<p style="margin:8px 0"><strong>' + (h.label || "") + '</strong><br><span>' + (h.status === "connected" ? h.locations + " ficha(s), conectada há " + h.connectedDays + " dia(s)." : (h.message || "Erro de conexão.")) + '</span></p>').join("");
+      const recentBox = document.getElementById("navRecentPhotos");
+      if (recentBox) {
+        const recent = data.recentPhotos || [];
+        recentBox.innerHTML = recent.length
+          ? '<p style="margin:10px 0 4px"><strong>Fotos recém-enviadas pelos clientes</strong></p>' + recent.slice(0, 6).map(p => '<p style="margin:6px 0">' + (p.businessName || "") + ' · ' + fmt(p.createdAt) + '<br><span>' + (p.name || "") + '</span></p>').join("") + '<p><a href="/fotos.html">Ver fotos dos clientes</a></p>'
+          : "";
+      }
       const badge = sidebar.querySelector('[data-view="reviews"] .app-nav-meta');
       if (badge) badge.textContent = data.pendingCount ? String(data.pendingCount) : "Ativo";
     } catch (error) {
