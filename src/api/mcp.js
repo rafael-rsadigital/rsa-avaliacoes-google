@@ -36,7 +36,8 @@ const TOOLS = [
       properties: {
         accountKey: { type: "string", description: "Opcional: identificador retornado por list_google_accounts. Sem este campo, consulta todas as contas." },
         locationName: { type: "string", description: "Opcional: recurso completo da ficha retornado por list_locations." },
-        maxResults: { type: "integer", minimum: 1, maximum: 300, default: 200 }
+        maxResults: { type: "integer", minimum: 1, maximum: 300, default: 200 },
+        includeAnswered: { type: "boolean", description: "Opcional: quando true, inclui avaliações já respondidas, da mais recente para a mais antiga. Útil para consultar a última avaliação de uma ficha." }
       },
       additionalProperties: false
     },
@@ -140,7 +141,7 @@ async function callTool(name, args) {
 
       for (const location of target) {
         if (reviews.length >= maxResults) break;
-        const pending = await listGoogleReviews(token, location, true);
+        const pending = await listGoogleReviews(token, location, args.includeAnswered !== true);
         reviews.push(...pending.slice(0, maxResults - reviews.length).map((review) => ({
           ...review,
           accountKey: account.id,

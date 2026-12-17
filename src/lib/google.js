@@ -301,7 +301,9 @@ export async function listGoogleReviews(token, location, pendingOnly = true) {
         comment: review.comment || "",
         createTime: review.createTime || null,
         updateTime: review.updateTime || null,
-        hasReply: Boolean(review.reviewReply?.comment)
+        hasReply: Boolean(review.reviewReply?.comment),
+        replyComment: review.reviewReply?.comment || "",
+        replyUpdateTime: review.reviewReply?.updateTime || null
       });
     }
     pageToken = page.nextPageToken || "";
