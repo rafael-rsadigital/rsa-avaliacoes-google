@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { resolveGoogleLocationName } from "./resolve-google-location.js";
 
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const GOOGLE_API = "https://mybusiness.googleapis.com/v4";
@@ -181,13 +182,19 @@ export async function getGoogleAccessToken(accountKey) {
   return data.access_token;
 }
 
+function googleError(data, status) {
+  const detail = data.error?.details?.map(item => item.reason || item["@type"] || item.message).filter(Boolean).join(", ");
+  const message = data.error?.message || data.message || "Erro na API Google.";
+  return new Error(message + " (HTTP " + status + (detail ? "; " + detail : "") + ")");
+}
+
 async function googleGet(url, token) {
   const response = await fetch(url, {
     headers: { Authorization: "Bearer " + token },
     cache: "no-store"
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error?.message || data.message || "Erro na API Google (" + response.status + ").");
+  if (!response.ok) throw googleError(data, response.status);
   return data;
 }
 
@@ -199,7 +206,7 @@ async function googlePost(url, token, body, method = "POST") {
     cache: "no-store"
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error?.message || data.message || "Erro na API Google (" + response.status + ").");
+  if (!response.ok) throw googleError(data, response.status);
   return data;
 }
 
@@ -215,20 +222,49 @@ export async function listGoogleLocations(token) {
   } while (accountPageToken);
 
   const locations = [];
+  const accountErrors = [];
   for (const account of accounts) {
     if (!account.name) continue;
+    try {
+      let pageToken = "";
+      do {
+        const url = new URL(BUSINESS_INFO_API + "/" + account.name + "/locations");
+        url.searchParams.set("readMask", "name,title,storefrontAddress,websiteUri");
+        url.searchParams.set("pageSize", "100");
+        if (pageToken) url.searchParams.set("pageToken", pageToken);
+        const page = await googleGet(url, token);
+        for (const location of page.locations || []) {
+          locations.push({
+            name: account.name + "/" + location.name,
+            locationId: location.name,
+            accountName: account.name,
+            title: location.title || "Empresa sem nome",
+            address: location.storefrontAddress || null,
+            websiteUri: location.websiteUri || null
+          });
+        }
+        pageToken = page.nextPageToken || "";
+      } while (pageToken);
+    } catch (error) {
+      accountErrors.push(account.name + ": " + error.message);
+    }
+  }
+
+  if (!locations.length) {
+    // Fallback usado pela central web: lista todas as fichas acessíveis sem
+    // depender da consulta por conta comercial, que o Google pode recusar.
     let pageToken = "";
     do {
-      const url = new URL(BUSINESS_INFO_API + "/" + account.name + "/locations");
+      const url = new URL(BUSINESS_INFO_API + "/accounts/-/locations");
       url.searchParams.set("readMask", "name,title,storefrontAddress,websiteUri");
       url.searchParams.set("pageSize", "100");
       if (pageToken) url.searchParams.set("pageToken", pageToken);
       const page = await googleGet(url, token);
       for (const location of page.locations || []) {
         locations.push({
-          name: account.name + "/" + location.name,
+          name: location.name,
           locationId: location.name,
-          accountName: account.name,
+          accountName: null,
           title: location.title || "Empresa sem nome",
           address: location.storefrontAddress || null,
           websiteUri: location.websiteUri || null
@@ -237,14 +273,19 @@ export async function listGoogleLocations(token) {
       pageToken = page.nextPageToken || "";
     } while (pageToken);
   }
+
+  if (!locations.length && accountErrors.length) {
+    throw new Error("Nenhuma ficha retornada. Erros por conta: " + accountErrors.join(" | "));
+  }
   return locations;
 }
 
 export async function listGoogleReviews(token, location, pendingOnly = true) {
+  const locationName = await resolveGoogleLocationName(token, location.name);
   const all = [];
   let pageToken = "";
   do {
-    const url = new URL(GOOGLE_API + "/" + location.name + "/reviews");
+    const url = new URL(GOOGLE_API + "/" + locationName + "/reviews");
     url.searchParams.set("pageSize", "50");
     url.searchParams.set("orderBy", "updateTime desc");
     if (pageToken) url.searchParams.set("pageToken", pageToken);
@@ -253,7 +294,7 @@ export async function listGoogleReviews(token, location, pendingOnly = true) {
       if (pendingOnly && review.reviewReply?.comment) continue;
       all.push({
         name: review.name,
-        locationName: location.name,
+        locationName,
         businessName: location.title,
         reviewer: review.reviewer?.displayName || "Cliente do Google",
         starRating: review.starRating || null,

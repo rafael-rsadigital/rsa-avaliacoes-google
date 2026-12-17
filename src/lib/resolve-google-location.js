@@ -26,6 +26,7 @@ export async function resolveGoogleLocationName(token, suppliedName) {
 
     for (const account of accountsData.accounts || []) {
       if (!account.name) continue;
+      try {
       const locationsUrl = new URL(
         "https://mybusinessbusinessinformation.googleapis.com/v1/" + account.name + "/locations"
       );
@@ -50,6 +51,10 @@ export async function resolveGoogleLocationName(token, suppliedName) {
         if (match) return account.name + "/" + match.name;
         locationPageToken = locationsData.nextPageToken || "";
       } while (locationPageToken);
+      } catch {
+        // Conta comercial recusada pelo Google não impede procurar nas demais.
+        continue;
+      }
     }
 
     accountPageToken = accountsData.nextPageToken || "";
