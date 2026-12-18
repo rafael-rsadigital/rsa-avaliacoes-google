@@ -16,6 +16,20 @@ import {
   normalizeLocationId,
   validReportDate
 } from "../../lib/report.js";
+import {
+  createProposalLink,
+  deleteProposal,
+  duplicateProposal,
+  getProposal,
+  getProposalTemplates,
+  getPublicProposal,
+  getRsaGoogleTestimonials,
+  listProposals,
+  revokeProposalLink,
+  saveProposal,
+  saveProposalTemplates,
+  signProposalUpload
+} from "../../lib/proposals.js";
 
 const BUSINESS_INFO_API = "https://mybusinessbusinessinformation.googleapis.com/v1";
 
@@ -285,9 +299,21 @@ export default async function handler(req, res) {
   const body = req.body && typeof req.body === "object" ? req.body : {};
   const key = typeof body.key === "string" ? body.key : "";
   const hasAdminKey = Boolean(process.env.GOOGLE_CONNECT_SECRET && safeEqual(key, process.env.GOOGLE_CONNECT_SECRET));
-  const sessionReportActions = new Set(["performance", "search-keywords", "performance-report"]);
-  if (body.action !== "performance-report-public" && !hasAdminKey && !(sessionReportActions.has(body.action) && hasValidSession(req))) {
-    return res.status(401).json({ message: sessionReportActions.has(body.action) ? "Entre na Central para gerar o relatório." : "Chave de configuração inválida." });
+  const sessionActions = new Set([
+    "performance", "search-keywords", "performance-report",
+    "proposal-list", "proposal-get", "proposal-save", "proposal-duplicate",
+    "proposal-delete", "proposal-link", "proposal-revoke",
+    "proposal-templates-get", "proposal-templates-save",
+    "proposal-upload-sign", "proposal-google-testimonials"
+  ]);
+  const publicActions = new Set(["performance-report-public", "proposal-public"]);
+  if (!publicActions.has(body.action) && !hasAdminKey && !(sessionActions.has(body.action) && hasValidSession(req))) {
+    const message = String(body.action || "").startsWith("proposal-")
+      ? "Entre na Central para acessar as propostas."
+      : sessionActions.has(body.action)
+        ? "Entre na Central para gerar o relatório."
+        : "Chave de configuração inválida.";
+    return res.status(401).json({ message });
   }
   try {
     let result;
@@ -309,6 +335,47 @@ export default async function handler(req, res) {
         break;
       case "performance-report-public":
         result = await publicPerformanceReport(body);
+        break;
+      case "proposal-list":
+        result = { status: 200, data: { proposals: await listProposals() } };
+        break;
+      case "proposal-get":
+        result = { status: 200, data: { proposal: await getProposal(body.id) } };
+        break;
+      case "proposal-save":
+        result = { status: 200, data: { proposal: await saveProposal(body) } };
+        break;
+      case "proposal-duplicate":
+        result = { status: 200, data: { proposal: await duplicateProposal(body.id) } };
+        break;
+      case "proposal-delete":
+        result = { status: 200, data: await deleteProposal(body.id) };
+        break;
+      case "proposal-link": {
+        const proposal = await getProposal(body.id);
+        result = { status: 200, data: createProposalLink(proposal) };
+        break;
+      }
+      case "proposal-revoke":
+        result = { status: 200, data: { proposal: await revokeProposalLink(body.id) } };
+        break;
+      case "proposal-templates-get":
+        result = { status: 200, data: { templates: await getProposalTemplates() } };
+        break;
+      case "proposal-templates-save":
+        result = { status: 200, data: { templates: await saveProposalTemplates(body.templates || {}) } };
+        break;
+      case "proposal-upload-sign":
+        result = { status: 200, data: await signProposalUpload(body) };
+        break;
+      case "proposal-google-testimonials":
+        result = { status: 200, data: await getRsaGoogleTestimonials() };
+        break;
+      case "proposal-public":
+        result = {
+          status: 200,
+          data: await getPublicProposal(body.token, { countView: !hasValidSession(req) })
+        };
         break;
       case "categories":
         result = await categories(body);

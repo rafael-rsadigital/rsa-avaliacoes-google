@@ -1,0 +1,330 @@
+/* Página pública da proposta comercial da RSA Digital. */
+(() => {
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function paragraphs(container, text) {
+    String(text || "").split(/\n{2,}/).map(part => part.trim()).filter(Boolean)
+      .forEach(part => container.append(el("p", "", part)));
+  }
+
+  function lines(text) {
+    return String(text || "").split("\n").map(line => line.trim()).filter(Boolean);
+  }
+
+  function bulletList(text) {
+    const items = lines(text);
+    if (!items.length) return null;
+    const list = el("ul", "proposal-list");
+    items.forEach(item => list.append(el("li", "", item)));
+    return list;
+  }
+
+  function formatDate(value) {
+    if (!value) return "";
+    const date = new Date(String(value).length === 10 ? value + "T12:00:00" : value);
+    return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString("pt-BR");
+  }
+
+  function section(title) {
+    const node = el("section", "proposal-section");
+    if (title) node.append(el("h2", "", title));
+    return node;
+  }
+
+  function whatsappUrl(content) {
+    const digits = String(content.whatsapp || "").replace(/\D/g, "");
+    if (!digits) return "";
+    const message = "Olá, Rafael! Recebi a proposta da RSA Digital para a " +
+      (content.companyName || "minha empresa") + " e quero conversar sobre os próximos passos.";
+    return "https://wa.me/" + digits + "?text=" + encodeURIComponent(message);
+  }
+
+  function whatsappButton(content, label = "Conversar no WhatsApp") {
+    const url = whatsappUrl(content);
+    if (!url) return null;
+    const link = el("a", "proposal-button is-whatsapp", label);
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener";
+    return link;
+  }
+
+  function renderProposal(box, proposal) {
+    const content = proposal.content || {};
+    document.title = "Proposta para " + (content.companyName || "sua empresa") + " | RSA Digital Consultoria";
+    box.innerHTML = "";
+    const doc = el("div", "proposal-doc");
+
+    const hero = el("header", "proposal-hero");
+    const heroCopy = el("div", "proposal-hero-copy");
+    heroCopy.append(el("div", "proposal-kicker", "RSA Digital Consultoria"));
+    heroCopy.append(el("h1", "", "Proposta para " + (content.companyName || "sua empresa")));
+    const subtitleParts = [content.segment, content.city].filter(Boolean);
+    heroCopy.append(el("p", "proposal-hero-subtitle",
+      (content.contactName ? content.contactName + ", preparei" : "Preparei") +
+      " esta proposta para fortalecer a presença da sua empresa no Google, transformar buscas em contatos e diferenciar a sua marca no segmento" +
+      (subtitleParts.length ? " de " + subtitleParts.join(" em ") : "") + "."));
+    const meta = el("div", "proposal-hero-meta");
+    if (proposal.createdAt) meta.append(el("span", "", "Preparada em " + formatDate(proposal.createdAt)));
+    if (content.validUntil) meta.append(el("span", "", "Válida até " + formatDate(content.validUntil)));
+    meta.append(el("span", "", "Por Rafael Assis"));
+    heroCopy.append(meta);
+    const heroActions = el("div", "proposal-hero-actions");
+    const heroWhatsapp = whatsappButton(content);
+    if (heroWhatsapp) heroActions.append(heroWhatsapp);
+    const pdfButton = el("button", "proposal-button is-gold", "Baixar PDF");
+    pdfButton.type = "button";
+    pdfButton.addEventListener("click", () => window.print());
+    heroActions.append(pdfButton);
+    heroCopy.append(heroActions);
+    hero.append(heroCopy);
+    if (content.coverImageUrl) {
+      const cover = el("img", "proposal-cover");
+      cover.src = content.coverImageUrl;
+      cover.alt = "Imagem de " + (content.companyName || "empresa");
+      hero.append(cover);
+    }
+    doc.append(hero);
+
+    if (content.validUntil && content.validUntil < new Date().toISOString().slice(0, 10)) {
+      doc.append(el("div", "proposal-expired",
+        "A validade desta proposta terminou em " + formatDate(content.validUntil) +
+        ". Fale comigo no WhatsApp para confirmar as condições atualizadas."));
+    }
+
+    if (content.insightText || content.opportunitiesText) {
+      const insight = section(content.insightTitle || "O que eu vi no seu perfil do Google");
+      paragraphs(insight, content.insightText);
+      const opportunities = bulletList(content.opportunitiesText);
+      if (opportunities) insight.append(opportunities);
+      doc.append(insight);
+    }
+
+    if (content.websiteText) {
+      const website = section(content.websiteTitle || "Por que um site muda o jogo");
+      paragraphs(website, content.websiteText);
+      doc.append(website);
+    }
+
+    if ((content.competitors || []).length) {
+      const competitors = section("Seus concorrentes já estão se mexendo");
+      competitors.append(el("p", "", "Veja como empresas do mesmo segmento estão se apresentando para quem procura no Google. A ideia não é copiar ninguém: é entender o nível da disputa e ocupar o seu espaço com mais clareza e confiança."));
+      const cards = el("div", "proposal-cards");
+      content.competitors.forEach(competitor => {
+        const card = el("article", "proposal-card");
+        if (competitor.imageUrl) {
+          const image = el("img");
+          image.src = competitor.imageUrl;
+          image.alt = "Perfil de " + (competitor.name || "concorrente") + " no Google";
+          image.loading = "lazy";
+          card.append(image);
+        }
+        card.append(el("h3", "", competitor.name || "Concorrente"));
+        if (competitor.rating || competitor.reviewCount) {
+          const rating = competitor.rating
+            ? Number(competitor.rating).toLocaleString("pt-BR", { minimumFractionDigits: 1 }) + " ★"
+            : "";
+          const reviews = competitor.reviewCount ? competitor.reviewCount + " avaliações" : "";
+          card.append(el("div", "proposal-rating", [rating, reviews].filter(Boolean).join(" · ")));
+        }
+        if (competitor.note) paragraphs(card, competitor.note);
+        cards.append(card);
+      });
+      competitors.append(cards);
+      doc.append(competitors);
+    }
+
+    if ((content.testimonials || []).length || (content.videos || []).length) {
+      const testimonials = section("Quem já confiou");
+      testimonials.id = "depoimentos";
+      const summary = content.testimonialSummary || {};
+      if (summary.total) {
+        const badge = el("div", "proposal-testimonial-badge");
+        badge.append(
+          el("span", "", Number(summary.rating || 0).toLocaleString("pt-BR", { minimumFractionDigits: 1 }) + " ★★★★★"),
+          document.createTextNode(summary.total + " avaliações no Google")
+        );
+        testimonials.append(badge);
+      }
+      if ((content.testimonials || []).length) {
+        const cards = el("div", "proposal-cards");
+        content.testimonials.forEach(item => {
+          const card = el("article", "proposal-card");
+          card.append(el("div", "proposal-stars", "★".repeat(Math.max(1, Math.min(5, item.rating || 5)))));
+          paragraphs(card, item.text);
+          card.append(el("h3", "", item.name));
+          if (item.date) card.append(el("p", "", formatDate(item.date)));
+          cards.append(card);
+        });
+        testimonials.append(cards);
+      }
+      if ((content.videos || []).length) {
+        testimonials.append(el("h3", "", "Depoimentos em áudio e vídeo"));
+        const cards = el("div", "proposal-cards");
+        content.videos.forEach(item => {
+          const card = el("article", "proposal-card");
+          const video = el("video", "proposal-video");
+          video.controls = true;
+          video.preload = "metadata";
+          video.playsInline = true;
+          if (item.posterUrl) video.poster = item.posterUrl;
+          const source = el("source");
+          source.src = item.url;
+          video.append(source);
+          card.append(video);
+          const printCard = el("div", "proposal-print-video");
+          printCard.append(el("strong", "", "Depoimento em vídeo de " + (item.name || "cliente RSA Digital")));
+          const printLink = el("a", "", "Assistir na proposta online");
+          printLink.href = window.location.href.split("#")[0] + "#depoimentos";
+          printCard.append(document.createElement("br"), printLink);
+          card.append(printCard);
+          card.append(el("h3", "", item.name || "Cliente RSA Digital"));
+          if (item.caption) paragraphs(card, item.caption);
+          cards.append(card);
+        });
+        testimonials.append(cards);
+      }
+      doc.append(testimonials);
+    }
+
+    if (content.aboutText) {
+      const about = section(content.aboutTitle || "Prazer, eu sou Rafael Assis");
+      const layout = el("div", content.aboutPhotoUrl ? "proposal-about" : "");
+      if (content.aboutPhotoUrl) {
+        const photo = el("img");
+        photo.src = content.aboutPhotoUrl;
+        photo.alt = "Rafael Assis";
+        photo.loading = "lazy";
+        layout.append(photo);
+      }
+      const copy = el("div");
+      paragraphs(copy, content.aboutText);
+      layout.append(copy);
+      about.append(layout);
+      doc.append(about);
+    }
+
+    if ((content.plans || []).length) {
+      const plans = section("Planos e investimento");
+      plans.append(el("p", "", "Escolha o caminho que faz mais sentido para o momento da sua empresa. Se quiser, eu te ajudo a comparar as opções no WhatsApp."));
+      const cards = el("div", "proposal-cards" + (content.plans.length >= 3 ? " is-three" : ""));
+      content.plans.forEach(plan => {
+        const card = el("article", "proposal-card proposal-plan" + (plan.recommended ? " is-recommended" : ""));
+        if (plan.recommended) card.append(el("span", "proposal-plan-badge", "Recomendado"));
+        card.append(el("h3", "", plan.name));
+        if (plan.description) paragraphs(card, plan.description);
+        card.append(el("div", "proposal-price", plan.price || "Investimento sob medida"));
+        if (plan.period) card.append(el("div", "proposal-period", plan.period));
+        const features = bulletList(plan.featuresText);
+        if (features) card.append(features);
+        cards.append(card);
+      });
+      plans.append(cards);
+      doc.append(plans);
+    }
+
+    if (content.paymentText || content.paymentOptionsText) {
+      const payment = section("Formas de pagamento");
+      paragraphs(payment, content.paymentText);
+      const options = lines(content.paymentOptionsText);
+      if (options.length) {
+        const wrap = el("div", "proposal-payment-options");
+        options.forEach(option => wrap.append(el("span", "", option)));
+        payment.append(wrap);
+      }
+      doc.append(payment);
+    }
+
+    if ((content.faq || []).length) {
+      const faq = section("Perguntas frequentes");
+      const list = el("div", "proposal-faq");
+      content.faq.forEach(item => {
+        const article = el("article");
+        article.append(el("h3", "", item.question));
+        paragraphs(article, item.answer);
+        list.append(article);
+      });
+      faq.append(list);
+      doc.append(faq);
+    }
+
+    const closing = section(content.closingTitle || "Vamos dar o próximo passo?");
+    closing.classList.add("proposal-closing");
+    paragraphs(closing, content.closingText);
+    if (content.validUntil) {
+      closing.append(el("p", "", "Esta proposta é válida até " + formatDate(content.validUntil) + "."));
+    }
+    const closingButton = whatsappButton(content, "Quero conversar sobre a proposta");
+    if (closingButton) closing.append(closingButton);
+    const signature = el("div", "proposal-signature");
+    signature.append(
+      el("strong", "", "Rafael Assis"),
+      document.createTextNode("RSA Digital Consultoria")
+    );
+    closing.append(signature);
+    doc.append(closing);
+
+    doc.append(el("footer", "proposal-footer",
+      "Proposta preparada pela RSA Digital Consultoria para " + (content.companyName || "a sua empresa") + "."));
+    box.append(doc);
+
+    const floating = whatsappButton(content, "Conversar no WhatsApp");
+    if (floating) {
+      floating.classList.add("floating-whatsapp");
+      document.body.append(floating);
+    }
+    return content;
+  }
+
+  async function start() {
+    const box = document.getElementById("proposal");
+    const pdfButton = document.getElementById("pdfBtn");
+    const params = new URLSearchParams(window.location.search);
+    const token = params.get("token") || "";
+    pdfButton.addEventListener("click", () => window.print());
+    if (!token) {
+      box.innerHTML = "";
+      const state = el("div", "state error");
+      state.append(
+        el("h1", "", "Link incompleto"),
+        el("p", "", "Este endereço não traz a chave da proposta. Peça um novo link à RSA Digital.")
+      );
+      box.append(state);
+      return;
+    }
+    try {
+      const response = await fetch("/api/google/admin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "proposal-public", token })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || "Não foi possível abrir esta proposta.");
+      renderProposal(box, data.proposal);
+      pdfButton.hidden = false;
+      if (params.get("print") === "1") {
+        setTimeout(() => window.print(), 600);
+      }
+    } catch (error) {
+      box.innerHTML = "";
+      const state = el("div", "state error");
+      state.append(
+        el("h1", "", "Proposta indisponível"),
+        el("p", "", error.message),
+        el("p", "", "Se o link venceu ou foi revogado, peça um novo à RSA Digital.")
+      );
+      box.append(state);
+    }
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", start);
+  } else {
+    start();
+  }
+})();

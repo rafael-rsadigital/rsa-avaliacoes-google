@@ -49,6 +49,17 @@ Na Central, a tela Relatórios gera o relatório de uma empresa por vez usando o
 
 A ferramenta de publicação deve ser chamada somente depois da aprovação explícita do usuário sobre o conteúdo do lote.
 
+## Propostas comerciais
+
+Na Central, a tela Propostas permite montar propostas em nome da RSA Digital Consultoria, com insight da análise do Perfil da Empresa, importância do site, concorrentes com print, depoimentos da ficha Rafael - RSA Digital, depoimentos em vídeo, apresentação de Rafael Assis, planos, formas de pagamento e FAQ.
+
+- Cada proposta gera um link público assinado, com validade configurável e revogação por troca de versão do token.
+- A página `/proposta.html` é responsiva e possui versão de impressão para salvar em PDF. No PDF, vídeos viram cards com link clicável para assistir na proposta online.
+- A Central registra status, número de visualizações e última abertura. Abertura com a sessão da Central não conta como visualização do cliente.
+- Textos, planos, pagamento, FAQ, depoimentos selecionados e biblioteca de vídeos podem ser salvos como modelo reutilizável.
+- As ações usam a função existente `/api/google/admin`, sem criar nova Serverless Function.
+- Os JSON das propostas e modelos ficam no bucket privado `propostas-rsa-dados` do Supabase Storage. Prints, fotos e vídeos ficam no bucket público `propostas-rsa-midia`. Os buckets são garantidos pelo servidor, sem SQL manual e sem a exclusão automática usada nas fotos de clientes.
+
 ## Supabase
 
 Crie um projeto dedicado e execute `supabase/schema.sql` no SQL Editor. O script cria as tabelas com RLS habilitado, bloqueia acesso de `anon` e `authenticated` e concede acesso somente a `service_role`. A conexão original é copiada para a tabela multi-conta sem remover a tabela antiga.

@@ -1,0 +1,100 @@
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:#eef2f6;color:#17263a;font-family:"DM Sans",Arial,sans-serif}
+.page{max-width:1040px;margin:0 auto;padding:28px 18px 110px}
+.toolbar{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:18px}
+.brand{font:800 15px Manrope,Arial,sans-serif;letter-spacing:.08em;color:#17263a}
+.brand span{display:block;font-size:11px;color:#5d6d80;letter-spacing:.14em;text-transform:uppercase;margin-top:3px}
+.toolbar button,.proposal-button{border:0;border-radius:10px;background:#17263a;color:#fff;padding:12px 18px;font:700 14px "DM Sans",Arial,sans-serif;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.toolbar button:hover,.proposal-button:hover{background:#243a56}
+.proposal-button.is-whatsapp{background:#128c4b}
+.proposal-button.is-whatsapp:hover{background:#0f7a40}
+.proposal-button.is-gold{background:#e3b64d;color:#17263a}
+.proposal-button.is-gold:hover{background:#efc766}
+.state{background:#fff;border:1px solid #dbe3ec;border-radius:16px;padding:28px;line-height:1.6}
+.state h1{margin-top:0;font-family:Manrope,Arial,sans-serif}
+.state.error{border-color:#efb3b8;background:#fff5f6}
+.proposal-doc{display:grid;gap:18px}
+.proposal-hero{overflow:hidden;border-radius:22px;background:linear-gradient(145deg,#101d2e,#1c3048);color:#fff;box-shadow:0 18px 44px rgba(23,38,58,.18)}
+.proposal-hero-copy{padding:42px}
+.proposal-kicker{color:#e3b64d;font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;margin-bottom:14px}
+.proposal-hero h1{font:800 clamp(32px,6vw,54px)/1.05 Manrope,Arial,sans-serif;letter-spacing:-1.4px;margin:0 0 16px;overflow-wrap:anywhere}
+.proposal-hero-subtitle{font-size:18px;line-height:1.6;color:#d7e1ec;margin:0;max-width:720px}
+.proposal-hero-meta{display:flex;gap:10px;flex-wrap:wrap;margin:24px 0}
+.proposal-hero-meta span{border:1px solid rgba(255,255,255,.24);background:rgba(255,255,255,.08);border-radius:999px;padding:8px 12px;font-size:13px;color:#eef3f8}
+.proposal-hero-actions{display:flex;gap:10px;flex-wrap:wrap}
+.proposal-cover{display:block;width:100%;max-height:420px;object-fit:cover;background:#22354c}
+.proposal-expired{border:1px solid #e3b64d;background:#fff8e6;color:#5f4a08;border-radius:14px;padding:16px 18px;line-height:1.55}
+.proposal-section{background:#fff;border:1px solid #dbe3ec;border-radius:18px;padding:32px;box-shadow:0 8px 26px rgba(23,38,58,.06)}
+.proposal-section h2{font:800 clamp(24px,4vw,34px)/1.15 Manrope,Arial,sans-serif;letter-spacing:-.7px;margin:0 0 16px;color:#17263a}
+.proposal-section h3{font:700 18px Manrope,Arial,sans-serif;margin:0 0 8px;color:#17263a}
+.proposal-section p{font-size:16px;line-height:1.75;color:#43546a;margin:0 0 14px}
+.proposal-section p:last-child{margin-bottom:0}
+.proposal-list{display:grid;gap:10px;margin:20px 0 0;padding:0;list-style:none}
+.proposal-list li{display:flex;gap:11px;align-items:flex-start;background:#f4f7fa;border:1px solid #e1e8f0;border-radius:12px;padding:14px 16px;line-height:1.55;color:#2c3d53}
+.proposal-list li::before{content:"✓";color:#128c4b;font-weight:800;flex:0 0 auto}
+.proposal-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:20px}
+.proposal-cards.is-three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.proposal-card{border:1px solid #dbe3ec;border-radius:16px;padding:20px;background:#fbfcfe;min-width:0}
+.proposal-card img{display:block;width:100%;max-height:360px;object-fit:contain;object-position:top;border-radius:12px;border:1px solid #e1e8f0;background:#fff;margin-bottom:16px}
+.proposal-rating{color:#b98212;font-weight:800;letter-spacing:.04em;margin:6px 0 10px}
+.proposal-stars{color:#e3a008;letter-spacing:2px;font-size:16px;margin-bottom:10px}
+.proposal-testimonial-badge{display:inline-flex;align-items:center;gap:9px;background:#17263a;color:#fff;border-radius:999px;padding:9px 14px;font-weight:800;margin-bottom:18px}
+.proposal-testimonial-badge span{color:#e3b64d}
+.proposal-video{width:100%;aspect-ratio:9/13;max-height:560px;background:#101d2e;border-radius:14px;display:block}
+.proposal-print-video{display:none}
+.proposal-about{display:grid;grid-template-columns:220px minmax(0,1fr);gap:26px;align-items:start}
+.proposal-about img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:18px;border:1px solid #dbe3ec;background:#eef2f6}
+.proposal-plan{position:relative;display:flex;flex-direction:column}
+.proposal-plan.is-recommended{border:2px solid #e3b64d;background:#fffaf0;box-shadow:0 14px 32px rgba(227,182,77,.18)}
+.proposal-plan-badge{position:absolute;top:-13px;left:18px;background:#e3b64d;color:#17263a;border-radius:999px;padding:5px 11px;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+.proposal-price{font:800 30px/1.15 Manrope,Arial,sans-serif;color:#17263a;margin:14px 0 4px;overflow-wrap:anywhere}
+.proposal-period{font-size:13px;color:#68798d;margin-bottom:14px}
+.proposal-plan .proposal-list{margin-top:14px}
+.proposal-plan .proposal-list li{padding:10px 12px;font-size:14px;background:#fff}
+.proposal-payment-options{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}
+.proposal-payment-options span{border:1px solid #cbd7e4;background:#f4f7fa;border-radius:999px;padding:9px 14px;font-weight:700;color:#2c3d53}
+.proposal-faq{display:grid;gap:12px;margin-top:18px}
+.proposal-faq article{border:1px solid #dbe3ec;border-radius:14px;padding:18px;background:#fbfcfe}
+.proposal-closing{text-align:center;background:linear-gradient(145deg,#101d2e,#1c3048);color:#fff;border:0}
+.proposal-closing h2{color:#fff}
+.proposal-closing p{color:#d7e1ec;max-width:720px;margin-left:auto;margin-right:auto}
+.proposal-closing .proposal-button{margin-top:12px}
+.proposal-signature{margin-top:26px;color:#d7e1ec;line-height:1.6}
+.proposal-signature strong{display:block;color:#fff;font:800 19px Manrope,Arial,sans-serif}
+.proposal-footer{text-align:center;color:#68798d;font-size:13px;line-height:1.6;padding:8px 16px 0}
+.floating-whatsapp{position:fixed;right:18px;bottom:18px;z-index:20;box-shadow:0 14px 34px rgba(18,140,75,.32)}
+@media(max-width:760px){
+  .page{padding:18px 12px 104px}
+  .proposal-hero-copy{padding:30px 22px}
+  .proposal-section{padding:24px 20px}
+  .proposal-cards,.proposal-cards.is-three{grid-template-columns:1fr}
+  .proposal-about{grid-template-columns:1fr}
+  .proposal-about img{max-width:260px}
+  .toolbar{align-items:flex-start}
+  .floating-whatsapp{left:14px;right:14px}
+}
+@media print{
+  @page{size:A4;margin:14mm}
+  body{background:#fff}
+  .page{max-width:none;padding:0}
+  .toolbar,.floating-whatsapp,.proposal-hero-actions,.proposal-closing .proposal-button{display:none!important}
+  .proposal-doc{gap:14px}
+  .proposal-hero,.proposal-section{box-shadow:none}
+  .proposal-hero{break-inside:avoid-page}
+  .proposal-section h2{break-after:avoid-page}
+  .proposal-hero{border-radius:14px}
+  .proposal-hero-copy{padding:30px}
+  .proposal-cover{max-height:260px}
+  .proposal-section{padding:24px}
+  .proposal-card,.proposal-faq article,.proposal-list li{break-inside:avoid-page}
+  .proposal-video{display:none!important}
+  .proposal-print-video{display:block;border:1px dashed #9db0c4;border-radius:12px;padding:16px;background:#f4f7fa;line-height:1.55;color:#2c3d53}
+  .proposal-print-video a{color:#1459a8;overflow-wrap:anywhere}
+  a{text-decoration:none}
+}
+
+.proposal-cards + h3{margin-top:26px}
+.proposal-card video + .proposal-print-video + h3{margin-top:14px}
+
+.proposal-hero,.proposal-closing,.proposal-testimonial-badge,.proposal-plan-badge{-webkit-print-color-adjust:exact;print-color-adjust:exact}

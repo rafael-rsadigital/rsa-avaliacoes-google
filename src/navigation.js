@@ -25,6 +25,7 @@
       <button class="app-nav-link" type="button" data-view="publications"><span class="app-nav-icon">▧</span>Publicações<span class="app-nav-meta">Ativo</span></button>
       <div class="app-nav-label">Inteligência</div>
       <button class="app-nav-link" type="button" data-view="reports"><span class="app-nav-icon">▥</span>Relatórios</button>
+      <button class="app-nav-link" type="button" data-view="proposals"><span class="app-nav-icon">▤</span>Propostas</button>
       <button class="app-nav-link" type="button" data-view="audit"><span class="app-nav-icon">✓</span>Auditoria e SEO</button>
       <div class="app-nav-label">Configuração</div>
       <button class="app-nav-link" type="button" data-view="create"><span class="app-nav-icon">＋</span>Criar empresa</button>
@@ -846,6 +847,29 @@
     });
     loadLocations();
   }
+  function renderProposals() {
+    placeholder.innerHTML = '<div class="nav-placeholder-card"><div class="nav-placeholder-kicker">Propostas comerciais</div><h2>Carregando propostas…</h2><p>Preparando o editor de propostas da RSA Digital.</p></div>';
+    if (!document.querySelector('link[href="/proposals.css"]')) {
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = "/proposals.css";
+      document.head.append(link);
+    }
+    const start = () => {
+      if (window.RSAProposals) window.RSAProposals.render(placeholder);
+    };
+    if (window.RSAProposals) {
+      start();
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = "/proposals.js";
+    script.onload = start;
+    script.onerror = () => {
+      placeholder.innerHTML = '<div class="nav-placeholder-card"><div class="nav-placeholder-kicker">Propostas comerciais</div><h2>Não foi possível carregar</h2><p>Atualize a página e tente abrir Propostas novamente.</p></div>';
+    };
+    document.head.append(script);
+  }
   function renderAudit() {
     placeholder.innerHTML = "";
     const section = document.createElement("div");
@@ -1265,7 +1289,8 @@
     if (refreshReviewsButton) refreshReviewsButton.classList.toggle("hidden", view !== "reviews");
     sidebar.querySelectorAll("[data-view]").forEach(button => button.classList.toggle("active", button.dataset.view === view));
     dashboard.classList.toggle("nav-section-hidden", view !== "overview");
-    placeholder.classList.toggle("nav-section-hidden", !descriptions[view]);
+    const customViews = new Set(["companies", "accounts", "audit", "reports", "proposals", "create"]);
+    placeholder.classList.toggle("nav-section-hidden", !descriptions[view] && !customViews.has(view));
     if (descriptions[view]) {
       const item = descriptions[view];
       placeholder.innerHTML = `<div class="nav-placeholder-card"><div class="nav-placeholder-kicker">${item.kicker}</div><h2>${item.title}</h2><p>${item.text}</p><ul class="nav-placeholder-list">${item.items.map(value => "<li>" + value + "</li>").join("")}</ul></div>`;
@@ -1274,6 +1299,7 @@
     if (view === "accounts") renderAccounts();
     if (view === "audit") renderAudit();
     if (view === "reports") renderReports();
+    if (view === "proposals") renderProposals();
     if (view === "create") renderCreateCompany();
     if (view === "reviews" || view === "publications") {
       if (reviewsSection) reviewsSection.classList.remove("nav-section-hidden");
