@@ -409,7 +409,13 @@ export async function listGoogleLocalPosts(token, locationName) {
     createTime: post.createTime || null,
     updateTime: post.updateTime || null,
     scheduledTime: post.scheduledTime || null,
-    searchUrl: post.searchUrl || null
+    searchUrl: post.searchUrl || null,
+    media: (post.media || []).map((m) => ({
+      mediaFormat: m.mediaFormat || null,
+      googleUrl: m.googleUrl || null,
+      thumbnailUrl: m.thumbnailUrl || null,
+      sourceUrl: m.sourceUrl || null
+    }))
   }));
 }
 
