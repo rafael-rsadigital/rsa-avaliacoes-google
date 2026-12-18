@@ -61,6 +61,20 @@ function formatAddress(address) {
   ].filter(Boolean).join(", ").slice(0, 400);
 }
 
+function friendlyGoogleError(message, fallback) {
+  const text = String(message || "");
+  if (/has not been used|is disabled|SERVICE_DISABLED/i.test(text)) {
+    return "A Business Profile Performance API ainda não está habilitada no projeto Google da RSA.";
+  }
+  if (/quota|rateLimitExceeded|RESOURCE_EXHAUSTED/i.test(text)) {
+    return "A cota da API de desempenho do Google foi atingida neste momento.";
+  }
+  if (/permission|PERMISSION_DENIED|forbidden/i.test(text)) {
+    return "O Google não autorizou a leitura de desempenho desta ficha.";
+  }
+  return fallback;
+}
+
 export async function fetchPerformanceMetrics(token, locationId, startDate, endDate) {
   return Promise.all(REPORT_METRICS.map(async (metric) => {
     const url = new URL(PERFORMANCE_API + "/" + locationId + ":getDailyMetricsTimeSeries");
@@ -71,7 +85,7 @@ export async function fetchPerformanceMetrics(token, locationId, startDate, endD
       const response = await fetch(url, { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        return { metric, values: [], error: data.error?.message || "Métrica indisponível (" + response.status + ")." };
+        return { metric, values: [], error: friendlyGoogleError(data.error?.message, "Métrica indisponível (" + response.status + ").") };
       }
       return {
         metric,
@@ -81,7 +95,7 @@ export async function fetchPerformanceMetrics(token, locationId, startDate, endD
         })).filter((item) => item.date)
       };
     } catch (error) {
-      return { metric, values: [], error: error.message || "Métrica indisponível." };
+      return { metric, values: [], error: friendlyGoogleError(error.message, "Métrica indisponível.") };
     }
   }));
 }
@@ -102,7 +116,7 @@ export async function fetchSearchKeywords(token, locationId, startDate, endDate)
       if (pageToken) url.searchParams.set("pageToken", pageToken);
       const response = await fetch(url, { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error?.message || "Não foi possível consultar palavras-chave (" + response.status + ").");
+      if (!response.ok) throw new Error(friendlyGoogleError(data.error?.message, "Não foi possível consultar palavras-chave (" + response.status + ")."));
       (data.searchKeywordsCounts || []).forEach((item) => {
         const insight = item.insightsValue || {};
         keywords.push({
@@ -125,7 +139,7 @@ export async function fetchSearchKeywords(token, locationId, startDate, endDate)
       startMonth: startYear + "-" + String(startMonth).padStart(2, "0"),
       endMonth: endYear + "-" + String(endMonth).padStart(2, "0"),
       keywords: [],
-      error: error.message || "Palavras-chave indisponíveis."
+      error: friendlyGoogleError(error.message, "Palavras-chave indisponíveis.")
     };
   }
 }
