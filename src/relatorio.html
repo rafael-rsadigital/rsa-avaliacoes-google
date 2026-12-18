@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Relatório de desempenho no Google | RSA Digital</title>
+  <meta name="description" content="Relatório de desempenho do Perfil da Empresa no Google, preparado pela RSA Digital Consultoria.">
+  <link rel="stylesheet" href="/report.css">
+  <style>
+    *{box-sizing:border-box}body{margin:0;background:#eef2f6;color:#17263a;font-family:Arial,sans-serif}
+    .page{max-width:1040px;margin:0 auto;padding:28px 18px 44px}
+    .toolbar{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:18px}
+    .brand{font-weight:800;letter-spacing:.08em}.brand span{display:block;font-size:11px;color:#5d6d80;letter-spacing:.14em;text-transform:uppercase;margin-top:3px}
+    button{border:0;border-radius:10px;background:#17263a;color:#fff;padding:12px 18px;font-weight:700;cursor:pointer}
+    button:hover{background:#243a56}.state{background:#fff;border:1px solid #dbe3ec;border-radius:16px;padding:28px;line-height:1.6}
+    .state h1{margin-top:0}.error{border-color:#efb3b8;background:#fff5f6}
+    @media print{.page{max-width:none;padding:0}.toolbar{display:none}}
+  </style>
+</head>
+<body>
+  <main class="page">
+    <div class="toolbar no-print">
+      <div class="brand">RSA DIGITAL<span>Consultoria</span></div>
+      <button id="pdfBtn" type="button" hidden>Baixar PDF</button>
+    </div>
+    <div id="report"><div class="state"><h1>Carregando relatório…</h1><p>Consultando os dados oficiais do Google.</p></div></div>
+  </main>
+  <script src="/report.js"></script>
+  <script>
+    (async () => {
+      const box = document.getElementById("report");
+      const pdfBtn = document.getElementById("pdfBtn");
+      const params = new URLSearchParams(location.search);
+      const token = params.get("token") || "";
+      pdfBtn.addEventListener("click", () => window.print());
+      if (!token) {
+        box.innerHTML = '<div class="state error"><h1>Link incompleto</h1><p>Este endereço não traz a chave do relatório. Peça um novo link à RSA Digital.</p></div>';
+        return;
+      }
+      try {
+        const response = await fetch("/api/google/admin", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "performance-report-public", token })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.message || "Não foi possível abrir este relatório.");
+        window.RSAReport.render(box, data.report);
+        pdfBtn.hidden = false;
+        if (params.get("print") === "1") setTimeout(() => window.print(), 350);
+      } catch (error) {
+        box.innerHTML = '<div class="state error"><h1>Relatório indisponível</h1><p></p><p>Se o link venceu, peça um novo à RSA Digital.</p></div>';
+        box.querySelector("p").textContent = error.message;
+      }
+    })();
+  </script>
+</body>
+</html>

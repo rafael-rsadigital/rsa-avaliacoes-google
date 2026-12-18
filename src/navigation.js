@@ -660,38 +660,191 @@
     section.className = "reports-panel";
     const heading = document.createElement("div"); heading.className = "companies-heading";
     const copy = document.createElement("div");
-    const kicker = document.createElement("div"); kicker.className = "nav-placeholder-kicker"; kicker.textContent = "Avaliações e publicações";
-    const title = document.createElement("h2"); title.textContent = "Relatórios";
+    const kicker = document.createElement("div"); kicker.className = "nav-placeholder-kicker"; kicker.textContent = "Desempenho do Perfil da Empresa";
+    const title = document.createElement("h2"); title.textContent = "Relatório por empresa";
     const description = document.createElement("p");
-    description.textContent = "Dados reais das fichas conectadas: avaliações no período, nota média, respondidas, pendentes e posts publicados ou agendados.";
+    description.textContent = "Escolha uma empresa e o período para gerar o relatório de desempenho no Google, com visualizações, interações, palavras-chave e avaliações. Depois copie o link do cliente ou baixe o PDF.";
     copy.append(kicker, title, description); heading.append(copy); section.append(heading);
-    const controls = document.createElement("div"); controls.className = "reports-controls";
-    const period = document.createElement("select"); period.className = "companies-search";
-    period.innerHTML = '<option value="30">Últimos 30 dias</option><option value="90" selected>Últimos 90 dias</option><option value="365">Últimos 12 meses</option>';
-    const run = document.createElement("button"); run.type = "button"; run.className = "btn primary"; run.textContent = "Atualizar relatório";
-    controls.append(period, run); section.append(controls);
-    const status = document.createElement("div"); status.className = "accounts-message"; status.setAttribute("aria-live","polite"); section.append(status);
-    const results = document.createElement("div"); results.className = "reports-results"; section.append(results);
+
+    const controls = document.createElement("div"); controls.className = "reports-controls reports-controls--company";
+    const companySelect = document.createElement("select");
+    companySelect.className = "companies-search";
+    companySelect.setAttribute("aria-label", "Empresa do relatório");
+    companySelect.innerHTML = '<option value="">Carregando empresas…</option>';
+    companySelect.disabled = true;
+    const start = document.createElement("input");
+    start.type = "date"; start.className = "reports-date"; start.setAttribute("aria-label", "Data inicial");
+    const end = document.createElement("input");
+    end.type = "date"; end.className = "reports-date"; end.setAttribute("aria-label", "Data final");
+    const run = document.createElement("button");
+    run.type = "button"; run.className = "btn primary"; run.textContent = "Gerar relatório"; run.disabled = true;
+    controls.append(companySelect, start, end, run);
+    section.append(controls);
+
+    const presets = document.createElement("div"); presets.className = "reports-presets";
+    const toIso = (date) => [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
+    function setPeriod(days) {
+      const endDate = new Date(); endDate.setDate(endDate.getDate() - 1);
+      const startDate = new Date(endDate); startDate.setDate(startDate.getDate() - (days - 1));
+      start.value = toIso(startDate); end.value = toIso(endDate);
+      start.max = end.value; end.max = toIso(new Date());
+    }
+    [30, 90].forEach((days) => {
+      const button = document.createElement("button");
+      button.type = "button"; button.className = "btn secondary"; button.textContent = "Últimos " + days + " dias";
+      button.addEventListener("click", () => setPeriod(days));
+      presets.append(button);
+    });
+    const presetNote = document.createElement("span");
+    presetNote.className = "reports-preset-note";
+    presetNote.textContent = "O período termina ontem porque os dados do Google podem levar alguns dias para consolidar.";
+    presets.append(presetNote);
+    section.append(presets);
+    setPeriod(30);
+
+    const status = document.createElement("div");
+    status.className = "accounts-message"; status.setAttribute("aria-live", "polite");
+    status.textContent = "Carregando as fichas conectadas…";
+    section.append(status);
+
+    const actions = document.createElement("div");
+    actions.className = "reports-actions"; actions.hidden = true;
+    const copyLink = document.createElement("button");
+    copyLink.type = "button"; copyLink.className = "btn primary"; copyLink.textContent = "Copiar link do cliente";
+    const openLink = document.createElement("button");
+    openLink.type = "button"; openLink.className = "btn secondary"; openLink.textContent = "Abrir relatório do cliente";
+    const pdfLink = document.createElement("button");
+    pdfLink.type = "button"; pdfLink.className = "btn secondary"; pdfLink.textContent = "Baixar PDF";
+    const shareNote = document.createElement("span");
+    shareNote.className = "reports-share-note";
+    actions.append(copyLink, openLink, pdfLink, shareNote);
+    section.append(actions);
+
+    const results = document.createElement("div"); results.className = "reports-results";
+    section.append(results);
     placeholder.append(section);
-    async function load() {
-      status.className = "accounts-message"; status.textContent = "Consultando avaliações e posts de todas as fichas…"; results.innerHTML = "";
+
+    let locations = [];
+    let shareUrl = "";
+    function ensureReportAssets() {
+      if (!document.querySelector('link[href="/report.css"]')) {
+        const link = document.createElement("link");
+        link.rel = "stylesheet"; link.href = "/report.css";
+        document.head.append(link);
+      }
+      if (window.RSAReport) return Promise.resolve();
+      return new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = "/report.js";
+        script.onload = resolve;
+        script.onerror = () => reject(new Error("Não foi possível carregar a visualização do relatório."));
+        document.head.append(script);
+      });
+    }
+    async function loadLocations() {
       try {
-        const response = await fetch("/api/overview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "report", days: Number(period.value) }) });
+        const response = await fetch("/api/locations", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: "{}"
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.message || "Não foi possível carregar as empresas. Entre na Central e tente de novo.");
+        locations = (data.locations || []).slice().sort((a, b) => String(a.title || "").localeCompare(String(b.title || ""), "pt-BR"));
+        companySelect.innerHTML = '<option value="">Selecione uma empresa</option>';
+        locations.forEach((location, index) => {
+          const option = document.createElement("option");
+          option.value = String(index);
+          option.textContent = location.title || "Empresa sem nome";
+          companySelect.append(option);
+        });
+        companySelect.disabled = !locations.length;
+        run.disabled = !locations.length;
+        status.className = locations.length ? "accounts-message is-success" : "accounts-message is-error";
+        status.textContent = locations.length
+          ? locations.length + " fichas disponíveis. Selecione a empresa e gere o relatório."
+          : "Nenhuma ficha conectada para gerar relatório.";
+      } catch (error) {
+        status.className = "accounts-message is-error";
+        status.textContent = error.message;
+      }
+    }
+    copyLink.addEventListener("click", async () => {
+      if (!shareUrl) return;
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        status.className = "accounts-message is-success";
+        status.textContent = "Link do cliente copiado. Ele abre só este relatório, sem login, por 30 dias.";
+      } catch {
+        window.prompt("Copie o link do cliente:", shareUrl);
+      }
+    });
+    openLink.addEventListener("click", () => { if (shareUrl) window.open(shareUrl, "_blank", "noopener"); });
+    pdfLink.addEventListener("click", () => {
+      if (!shareUrl) return;
+      window.open(shareUrl + "&print=1", "_blank", "noopener");
+      status.className = "accounts-message";
+      status.textContent = "Abri a versão do cliente para impressão. Na janela que abrir, escolha salvar como PDF.";
+    });
+
+    run.addEventListener("click", async () => {
+      const location = locations[Number(companySelect.value)];
+      if (!location) {
+        status.className = "accounts-message is-error";
+        status.textContent = "Selecione uma empresa primeiro.";
+        companySelect.focus();
+        return;
+      }
+      if (!start.value || !end.value || start.value > end.value) {
+        status.className = "accounts-message is-error";
+        status.textContent = "Informe um período válido, com a data inicial anterior à final.";
+        return;
+      }
+      run.disabled = true;
+      run.textContent = "Gerando…";
+      actions.hidden = true;
+      shareUrl = "";
+      results.innerHTML = "";
+      status.className = "accounts-message";
+      status.textContent = "Consultando métricas, palavras-chave e avaliações de " + (location.title || "empresa") + " no Google…";
+      try {
+        const [response] = await Promise.all([
+          fetch("/api/google/admin", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "performance-report",
+              accountKey: location.accountKey,
+              locationName: location.name,
+              locationId: location.locationId || location.name,
+              title: location.title,
+              address: location.address,
+              websiteUri: location.websiteUri,
+              startDate: start.value,
+              endDate: end.value
+            })
+          }),
+          ensureReportAssets()
+        ]);
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.message || "Não foi possível gerar o relatório.");
-        const rows = data.rows || [];
-        const totals = rows.reduce((a,r)=>({reviews:a.reviews+r.reviews,answered:a.answered+r.answered,pending:a.pending+r.pending,postsLive:a.postsLive+r.postsLive,postsScheduled:a.postsScheduled+r.postsScheduled}),{reviews:0,answered:0,pending:0,postsLive:0,postsScheduled:0});
-        status.className = "accounts-message is-success";
-        status.textContent = rows.length ? ("Período de " + data.days + " dias · " + totals.reviews + " avaliações · " + totals.answered + " respondidas · " + totals.pending + " pendentes · " + totals.postsLive + " posts publicados · " + totals.postsScheduled + " agendados.") : "Nenhuma ficha conectada para gerar relatório.";
-        if (!rows.length) { results.innerHTML = '<div class="companies-empty">Sem dados no período. Conecte uma conta Google ou amplie o período.</div>'; return; }
-        const table = document.createElement("table"); table.className = "reports-table"; table.style.cssText = "width:100%;border-collapse:collapse";
-        table.innerHTML = "<thead><tr><th style='text-align:left;padding:8px'>Empresa</th><th>Avaliações</th><th>Nota média</th><th>Respondidas</th><th>Pendentes</th><th>Posts</th><th>Agendados</th></tr></thead>";
-        const body = document.createElement("tbody");
-        rows.forEach(r => { const tr=document.createElement("tr"); tr.innerHTML = "<td style='padding:8px;border-top:1px solid #e5e7eb'>"+(r.title||"")+"</td><td style='text-align:center'>"+r.reviews+"</td><td style='text-align:center'>"+(r.average ?? "—")+"</td><td style='text-align:center'>"+r.answered+"</td><td style='text-align:center'>"+r.pending+"</td><td style='text-align:center'>"+r.postsLive+"</td><td style='text-align:center'>"+r.postsScheduled+"</td>"; body.append(tr); });
-        table.append(body); results.append(table);
-      } catch (error) { status.className = "accounts-message is-error"; status.textContent = error.message; }
-    }
-    run.addEventListener("click", load); period.addEventListener("change", load); load();
+        window.RSAReport.render(results, data.report, { dark: true });
+        shareUrl = window.location.origin + data.sharePath;
+        const expires = data.shareExpiresAt ? new Date(data.shareExpiresAt).toLocaleDateString("pt-BR") : "";
+        shareNote.textContent = "Link válido por " + (data.shareValidDays || 30) + " dias" + (expires ? ", até " + expires : "") + ".";
+        actions.hidden = false;
+        const warnings = data.report.warnings || [];
+        status.className = warnings.length ? "accounts-message" : "accounts-message is-success";
+        status.textContent = warnings.length
+          ? "Relatório gerado com dados parciais. Veja o aviso no início do relatório."
+          : "Relatório gerado. Copie o link do cliente ou baixe o PDF.";
+      } catch (error) {
+        status.className = "accounts-message is-error";
+        status.textContent = error.message;
+      } finally {
+        run.disabled = false;
+        run.textContent = "Gerar relatório";
+      }
+    });
+    loadLocations();
   }
   function renderAudit() {
     placeholder.innerHTML = "";

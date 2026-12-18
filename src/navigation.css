@@ -210,3 +210,10 @@
 .create-company-result{margin-top:12px}
 .create-preview{padding:13px 14px;background:#122b2a;border:1px solid #28664f;border-radius:10px;color:#cde8dc;font-size:12px;line-height:1.6;overflow-wrap:anywhere}
 @media(max-width:650px){.create-company-panel{padding:17px}.create-company-form{grid-template-columns:1fr}.create-field-wide{grid-column:auto}.create-category-row{flex-direction:column}.create-actions{flex-direction:column}.create-actions .btn{width:100%}}
+.reports-controls--company{grid-template-columns:minmax(220px,1.6fr) .8fr .8fr auto}
+.reports-preset-note{font-size:11px;color:var(--muted);line-height:1.45;align-self:center}
+.reports-actions{display:flex;flex-wrap:wrap;gap:9px;align-items:center;margin:16px 0 4px}
+.reports-actions[hidden]{display:none}
+.reports-share-note{font-size:11px;color:var(--muted)}
+@media(max-width:900px){.reports-controls--company{grid-template-columns:1fr 1fr}.reports-controls--company .btn{grid-column:1/-1}}
+@media(max-width:600px){.reports-controls--company{grid-template-columns:1fr}.reports-actions .btn{flex:1 1 100%}}

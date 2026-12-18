@@ -3,35 +3,24 @@ import {
   listGoogleOAuthAccounts,
   getGoogleAccessToken,
   listGoogleLocations,
-  safeEqual
+  safeEqual,
+  hasValidSession,
+  signState,
+  verifyState
 } from "../../lib/google.js";
+import {
+  buildPerformanceReport,
+  cleanReportText,
+  fetchPerformanceMetrics,
+  fetchSearchKeywords,
+  normalizeLocationId,
+  validReportDate
+} from "../../lib/report.js";
 
 const BUSINESS_INFO_API = "https://mybusinessbusinessinformation.googleapis.com/v1";
-const PERFORMANCE_API = "https://businessprofileperformance.googleapis.com/v1";
-const METRICS = [
-  "BUSINESS_IMPRESSIONS_DESKTOP_MAPS",
-  "BUSINESS_IMPRESSIONS_DESKTOP_SEARCH",
-  "BUSINESS_IMPRESSIONS_MOBILE_MAPS",
-  "BUSINESS_IMPRESSIONS_MOBILE_SEARCH",
-  "WEBSITE_CLICKS",
-  "CALL_CLICKS",
-  "BUSINESS_DIRECTION_REQUESTS",
-  "MESSAGING_CLICKS"
-];
 
 function clean(value, max = 500) {
   return typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, max) : "";
-}
-function validDate(value) {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(value + "T00:00:00Z");
-  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
-}
-function setDateParams(url, prefix, value) {
-  const [year, month, day] = value.split("-").map(Number);
-  url.searchParams.set(prefix + ".year", String(year));
-  url.searchParams.set(prefix + ".month", String(month));
-  url.searchParams.set(prefix + ".day", String(day));
 }
 
 async function listAccounts() {
@@ -97,72 +86,81 @@ async function auditLocation(body) {
 
 async function performance(body) {
   const accountKey = clean(body.accountKey, 100);
-  const locationId = clean(body.locationId, 100);
+  const locationId = normalizeLocationId(body.locationId || body.locationName);
   const startDate = body.startDate;
   const endDate = body.endDate;
-  if (!accountKey || !/^locations\/[A-Za-z0-9_-]+$/.test(locationId) || !validDate(startDate) || !validDate(endDate) || startDate > endDate) {
+  if (!accountKey || !locationId || !validReportDate(startDate) || !validReportDate(endDate) || startDate > endDate) {
     return { status: 400, data: { message: "Conta, ficha ou período inválido." } };
   }
   const token = await getGoogleAccessToken(accountKey);
-  const metrics = await Promise.all(METRICS.map(async metric => {
-    const url = new URL(PERFORMANCE_API + "/" + locationId + ":getDailyMetricsTimeSeries");
-    url.searchParams.set("dailyMetric", metric);
-    setDateParams(url, "dailyRange.start_date", startDate);
-    setDateParams(url, "dailyRange.end_date", endDate);
-    const response = await fetch(url, { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) return { metric, values: [], error: data.error?.message || "Métrica indisponível (" + response.status + ")." };
-    return {
-      metric,
-      values: (data.timeSeries?.datedValues || []).map(item => ({
-        date: item.date ? [item.date.year, String(item.date.month).padStart(2, "0"), String(item.date.day).padStart(2, "0")].join("-") : null,
-        value: Number(item.value || 0)
-      })).filter(item => item.date)
-    };
-  }));
+  const metrics = await fetchPerformanceMetrics(token, locationId, startDate, endDate);
   return { status: 200, data: { locationId, startDate, endDate, metrics } };
 }
 
 async function searchKeywords(body) {
   const accountKey = clean(body.accountKey, 100);
-  const locationId = clean(body.locationId, 100);
+  const locationId = normalizeLocationId(body.locationId || body.locationName);
   const startDate = body.startDate;
   const endDate = body.endDate;
-  if (!accountKey || !/^locations\/[A-Za-z0-9_-]+$/.test(locationId) || !validDate(startDate) || !validDate(endDate) || startDate > endDate) {
+  if (!accountKey || !locationId || !validReportDate(startDate) || !validReportDate(endDate) || startDate > endDate) {
     return { status: 400, data: { message: "Conta, ficha ou período inválido para palavras-chave." } };
   }
   const token = await getGoogleAccessToken(accountKey);
-  const [startYear, startMonth] = startDate.split("-").map(Number);
-  const [endYear, endMonth] = endDate.split("-").map(Number);
-  const url = new URL(PERFORMANCE_API + "/" + locationId + "/searchkeywords/impressions/monthly");
-  url.searchParams.set("monthly_range.start_month.year", String(startYear));
-  url.searchParams.set("monthly_range.start_month.month", String(startMonth));
-  url.searchParams.set("monthly_range.end_month.year", String(endYear));
-  url.searchParams.set("monthly_range.end_month.month", String(endMonth));
-  url.searchParams.set("pageSize", "100");
-  const keywords = [];
-  let pageToken = "";
+  const result = await fetchSearchKeywords(token, locationId, startDate, endDate);
+  return { status: 200, data: { startMonth: result.startMonth, endMonth: result.endMonth, keywords: result.keywords, ...(result.error ? { error: result.error } : {}) } };
+}
+
+const REPORT_LINK_DAYS = 30;
+function reportInput(body) {
+  return {
+    accountKey: clean(body.accountKey, 100),
+    locationName: clean(body.locationName, 300),
+    locationId: normalizeLocationId(body.locationId || body.locationName),
+    title: cleanReportText(body.title, 160),
+    address: body.address || "",
+    websiteUri: cleanReportText(body.websiteUri, 300),
+    startDate: body.startDate,
+    endDate: body.endDate
+  };
+}
+async function performanceReport(body) {
+  const input = reportInput(body);
+  const report = await buildPerformanceReport(input);
+  const exp = Date.now() + REPORT_LINK_DAYS * 24 * 60 * 60 * 1000;
+  const token = signState({
+    scope: "performance-report",
+    accountKey: input.accountKey,
+    locationName: input.locationName,
+    locationId: input.locationId,
+    title: report.business.title,
+    address: report.business.address,
+    websiteUri: report.business.websiteUri,
+    startDate: input.startDate,
+    endDate: input.endDate,
+    exp
+  });
+  return {
+    status: 200,
+    data: {
+      report,
+      sharePath: "/relatorio.html?token=" + encodeURIComponent(token),
+      shareExpiresAt: new Date(exp).toISOString(),
+      shareValidDays: REPORT_LINK_DAYS
+    }
+  };
+}
+async function publicPerformanceReport(body) {
+  let payload;
   try {
-    do {
-      if (pageToken) url.searchParams.set("pageToken", pageToken);
-      const response = await fetch(url, { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error?.message || "Não foi possível consultar palavras-chave (" + response.status + ").");
-      (data.searchKeywordsCounts || []).forEach(item => {
-        const insight = item.insightsValue || {};
-        keywords.push({
-          keyword: item.searchKeyword || "",
-          value: insight.value != null ? Number(insight.value) : null,
-          threshold: insight.threshold != null ? Number(insight.threshold) : null
-        });
-      });
-      pageToken = data.nextPageToken || "";
-    } while (pageToken);
-    keywords.sort((a, b) => (b.value ?? b.threshold ?? 0) - (a.value ?? a.threshold ?? 0));
-    return { status: 200, data: { startMonth: startYear + "-" + String(startMonth).padStart(2, "0"), endMonth: endYear + "-" + String(endMonth).padStart(2, "0"), keywords } };
-  } catch (error) {
-    return { status: 200, data: { keywords: [], error: error.message || "Palavras-chave indisponíveis." } };
+    payload = verifyState(body.token);
+  } catch {
+    return { status: 401, data: { message: "Este link de relatório é inválido ou expirou." } };
   }
+  if (payload.scope !== "performance-report") {
+    return { status: 401, data: { message: "Este link de relatório é inválido ou expirou." } };
+  }
+  const report = await buildPerformanceReport(reportInput(payload));
+  return { status: 200, data: { report, shareExpiresAt: new Date(payload.exp).toISOString() } };
 }
 
 async function categories(body) {
@@ -286,8 +284,10 @@ export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ message: "Método não permitido." });
   const body = req.body && typeof req.body === "object" ? req.body : {};
   const key = typeof body.key === "string" ? body.key : "";
-  if (!process.env.GOOGLE_CONNECT_SECRET || !safeEqual(key, process.env.GOOGLE_CONNECT_SECRET)) {
-    return res.status(401).json({ message: "Chave de configuração inválida." });
+  const hasAdminKey = Boolean(process.env.GOOGLE_CONNECT_SECRET && safeEqual(key, process.env.GOOGLE_CONNECT_SECRET));
+  const sessionReportActions = new Set(["performance", "search-keywords", "performance-report"]);
+  if (body.action !== "performance-report-public" && !hasAdminKey && !(sessionReportActions.has(body.action) && hasValidSession(req))) {
+    return res.status(401).json({ message: sessionReportActions.has(body.action) ? "Entre na Central para gerar o relatório." : "Chave de configuração inválida." });
   }
   try {
     let result;
@@ -304,6 +304,12 @@ export default async function handler(req, res) {
       case "search-keywords":
         result = await searchKeywords(body);
         break;
+      case "performance-report":
+        result = await performanceReport(body);
+        break;
+      case "performance-report-public":
+        result = await publicPerformanceReport(body);
+        break;
       case "categories":
         result = await categories(body);
         break;
@@ -315,6 +321,6 @@ export default async function handler(req, res) {
     }
     return res.status(result.status).json(result.data);
   } catch (error) {
-    return res.status(500).json({ message: error.message || "Erro ao executar a operação administrativa." });
+    return res.status(error.status || 500).json({ message: error.message || "Erro ao executar a operação administrativa." });
   }
 }

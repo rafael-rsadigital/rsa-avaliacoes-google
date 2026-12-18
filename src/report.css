@@ -1,0 +1,47 @@
+.rsa-report{--rr-bg:#fff;--rr-panel:#f6f8fb;--rr-line:#dbe3ec;--rr-text:#17263a;--rr-muted:#5d6d80;--rr-gold:#b8860b;background:var(--rr-bg);color:var(--rr-text);border:1px solid var(--rr-line);border-radius:18px;padding:30px;font-family:"DM Sans",Arial,sans-serif}
+.rsa-report--dark{--rr-bg:#101d2e;--rr-panel:#16263c;--rr-line:#2b405a;--rr-text:#eef3f8;--rr-muted:#a9b8c8;--rr-gold:#e4c36f}
+.rsa-report h1{font:800 34px Manrope,Arial,sans-serif;margin:4px 0 8px;letter-spacing:-.02em}
+.rsa-report h2{font:700 22px Manrope,Arial,sans-serif;margin:0 0 6px;color:var(--rr-gold)}
+.rsa-report h3{font:700 17px Manrope,Arial,sans-serif;margin:28px 0 13px}
+.rsa-report p{margin:4px 0;color:var(--rr-muted);font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+.rsa-report-head{display:flex;justify-content:space-between;gap:24px;align-items:flex-start;border-bottom:1px solid var(--rr-line);padding-bottom:22px}
+.rsa-report-kicker{text-transform:uppercase;letter-spacing:.14em;font-size:11px;font-weight:800;color:var(--rr-gold)}
+.rsa-report-period{background:var(--rr-panel);border:1px solid var(--rr-line);border-radius:13px;padding:15px;min-width:230px}
+.rsa-report-period span,.rsa-report-period small{display:block;color:var(--rr-muted);font-size:11px;line-height:1.5}
+.rsa-report-period strong{display:block;font-size:16px;margin:5px 0}
+.rsa-report-warning{margin-top:18px;background:#fff7df;border:1px solid #ecd28a;color:#6b5310;border-radius:12px;padding:13px 15px;font-size:12px;line-height:1.55}
+.rsa-report--dark .rsa-report-warning{background:#332d20;border-color:#66532c;color:#f1d18a}
+.rsa-report-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.rsa-report-card{background:var(--rr-panel);border:1px solid var(--rr-line);border-radius:14px;padding:17px;min-width:0}
+.rsa-report-card>span{display:block;color:var(--rr-muted);font-size:12px;line-height:1.4;min-height:34px}
+.rsa-report-card>strong{display:block;font:800 31px Manrope,Arial,sans-serif;color:var(--rr-gold);margin:5px 0;overflow-wrap:anywhere}
+.rsa-report-card small{display:block;color:var(--rr-muted);font-size:11px;margin-top:7px;line-height:1.4}
+.rsa-report-delta{display:block;font-size:11px;font-weight:700;line-height:1.4}
+.rsa-report-delta.is-up{color:#12805c}.rsa-report-delta.is-down{color:#c0392b}.rsa-report-delta.is-neutral{color:var(--rr-muted)}
+.rsa-report-two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.rsa-report-box{background:var(--rr-panel);border:1px solid var(--rr-line);border-radius:14px;padding:2px 17px 15px}
+.rsa-report-list{margin:0;display:grid;gap:9px}
+.rsa-report-list div{display:flex;justify-content:space-between;gap:16px;border-top:1px solid var(--rr-line);padding-top:9px}
+.rsa-report-list div:first-child{border-top:0;padding-top:0}
+.rsa-report-list dt{color:var(--rr-muted);font-size:12px}.rsa-report-list dd{margin:0;font-weight:800;font-size:14px;text-align:right}
+.rsa-report-chart{height:190px;display:flex;align-items:flex-end;gap:3px;background:var(--rr-panel);border:1px solid var(--rr-line);border-radius:14px;padding:16px 12px 8px;overflow:hidden}
+.rsa-report-bar-wrap{height:100%;flex:1;min-width:2px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:6px}
+.rsa-report-bar{width:100%;max-width:16px;min-height:2px;background:linear-gradient(180deg,#e3b64d,#a77b24);border-radius:3px 3px 0 0}
+.rsa-report-bar-wrap span{height:13px;font-size:8px;color:var(--rr-muted);white-space:nowrap}
+.rsa-report-note{font-size:12px!important}
+.rsa-report-keywords{display:grid;gap:8px}
+.rsa-report-keyword{display:grid;grid-template-columns:minmax(150px,1.2fr) 1fr 90px;gap:12px;align-items:center;background:var(--rr-panel);border:1px solid var(--rr-line);border-radius:10px;padding:10px 12px;font-size:12px}
+.rsa-report-keyword span{overflow-wrap:anywhere}.rsa-report-keyword strong{text-align:right}
+.rsa-report-keyword div{height:8px;background:var(--rr-line);border-radius:99px;overflow:hidden}
+.rsa-report-keyword i{display:block;height:100%;background:#d9a441;border-radius:99px}
+.rsa-report-foot{border-top:1px solid var(--rr-line);margin-top:28px;padding-top:16px;color:var(--rr-muted);font-size:11px;line-height:1.6}
+@media(max-width:760px){.rsa-report{padding:20px}.rsa-report-head{flex-direction:column}.rsa-report-period{width:100%;box-sizing:border-box}.rsa-report-grid{grid-template-columns:1fr 1fr}.rsa-report-two{grid-template-columns:1fr}.rsa-report h1{font-size:28px}.rsa-report-keyword{grid-template-columns:1fr 76px}.rsa-report-keyword div{grid-column:1/-1;order:3}}
+@media(max-width:460px){.rsa-report-grid{grid-template-columns:1fr}.rsa-report-card>span{min-height:0}}
+@media print{
+  @page{margin:12mm}
+  body{background:#fff!important}
+  .no-print{display:none!important}
+  .rsa-report{border:0;border-radius:0;padding:0;--rr-bg:#fff;--rr-panel:#f6f8fb;--rr-line:#dbe3ec;--rr-text:#17263a;--rr-muted:#5d6d80;--rr-gold:#9a7208}
+  .rsa-report-card,.rsa-report-box,.rsa-report-keyword,.rsa-report-chart,.rsa-report-period{break-inside:avoid}
+  .rsa-report h3{break-after:avoid}
+}

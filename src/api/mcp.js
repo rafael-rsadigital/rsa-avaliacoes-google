@@ -13,6 +13,7 @@ import {
   safeEqual
 } from "../lib/google.js";
 import { listPhotos } from "../lib/photos.js";
+import { buildPerformanceReport } from "../lib/report.js";
 
 const SERVER = { name: "rsa-digital-avaliacoes", version: "1.1.0" };
 
@@ -181,6 +182,22 @@ const TOOLS = [
       additionalProperties: false
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
+  },
+  {
+    name: "get_performance_report",
+    description: "Lê o relatório de desempenho de uma ficha no Perfil da Empresa: visualizações, interações, comparação com o período anterior, palavras-chave mensais e resumo de avaliações. Somente leitura.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        accountKey: { type: "string", description: "Identificador retornado por list_google_accounts." },
+        locationName: { type: "string", description: "Recurso completo da ficha retornado por list_locations." },
+        startDate: { type: "string", description: "Data inicial AAAA-MM-DD. Se omitida, usa os últimos 30 dias terminando ontem." },
+        endDate: { type: "string", description: "Data final AAAA-MM-DD. Se omitida, usa ontem." }
+      },
+      required: ["accountKey", "locationName"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true }
   },
   {
     name: "publish_replies",
@@ -367,6 +384,20 @@ async function callTool(name, args) {
     const accounts = await selectedAccounts(args.accountKey);
     const token = await getGoogleAccessToken(accounts[0].id);
     return toolResult(await updateGoogleLocationServices(token, args.locationName, args.serviceItems));
+  }
+
+  if (name === "get_performance_report") {
+    const accounts = await selectedAccounts(args.accountKey);
+    const end = new Date(); end.setUTCDate(end.getUTCDate() - 1);
+    const start = new Date(end); start.setUTCDate(start.getUTCDate() - 29);
+    const iso = (date) => date.toISOString().slice(0, 10);
+    return toolResult(await buildPerformanceReport({
+      accountKey: accounts[0].id,
+      locationName: args.locationName,
+      locationId: args.locationName,
+      startDate: args.startDate || iso(start),
+      endDate: args.endDate || iso(end)
+    }));
   }
 
   if (name === "publish_replies") {
