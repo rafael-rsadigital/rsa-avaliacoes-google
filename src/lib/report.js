@@ -63,7 +63,7 @@ function formatAddress(address) {
 
 function friendlyGoogleError(message, fallback) {
   const text = String(message || "");
-  if (/has not been used|is disabled|SERVICE_DISABLED/i.test(text)) {
+  if (/has not been used|is disabled|SERVICE_DISABLED|ainda não está habilitada/i.test(text)) {
     return "A Business Profile Performance API ainda não está habilitada no projeto Google da RSA.";
   }
   if (/quota|rateLimitExceeded|RESOURCE_EXHAUSTED/i.test(text)) {
