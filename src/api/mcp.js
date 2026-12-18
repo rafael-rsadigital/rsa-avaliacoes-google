@@ -14,8 +14,14 @@ import {
 } from "../lib/google.js";
 import { listPhotos } from "../lib/photos.js";
 import { buildPerformanceReport } from "../lib/report.js";
+import {
+  getProposal,
+  getProposalTemplates,
+  listProposals,
+  saveProposal
+} from "../lib/proposals.js";
 
-const SERVER = { name: "rsa-digital-avaliacoes", version: "1.1.0" };
+const SERVER = { name: "rsa-digital-avaliacoes", version: "1.2.0" };
 
 const TOOLS = [
   {
@@ -198,6 +204,46 @@ const TOOLS = [
       additionalProperties: false
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+  },
+  {
+    name: "list_proposals",
+    description: "Lista as propostas comerciais salvas na Central, com id, empresa, status, validade, visualizações e datas. Somente leitura; use get_proposal para abrir o conteúdo completo antes de editar.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+  },
+  {
+    name: "get_proposal",
+    description: "Lê uma proposta comercial completa pelo id retornado por list_proposals, incluindo todo o conteúdo editável. Somente leitura.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Identificador da proposta retornado por list_proposals ou save_proposal." }
+      },
+      required: ["id"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+  },
+  {
+    name: "get_proposal_templates",
+    description: "Lê o modelo reutilizável das propostas: textos padrão, planos, pagamento, FAQ, depoimentos selecionados e biblioteca de vídeos. Use como base ao criar uma proposta nova. Somente leitura.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+  },
+  {
+    name: "save_proposal",
+    description: "CRIA ou ATUALIZA uma proposta comercial na Central. Sem id, cria um rascunho novo. Com id, SUBSTITUI o conteúdo inteiro da proposta existente: leia antes com get_proposal e preserve os campos que não devem mudar. Não gera link do cliente nem envia nada; o link continua sendo copiado na Central. O conteúdo aceita os mesmos campos do editor: companyName, segment, city, contactName, coverImageUrl, validUntil, insightTitle, insightText, opportunitiesText, websiteTitle, websiteText, competitors (name, rating, reviewCount, note, imageUrl), testimonials, testimonialSummary, videos, aboutTitle, aboutText, aboutPhotoUrl, plans (name, price, period, description, featuresText, recommended), paymentText, paymentOptionsText, faq, closingTitle, closingText, whatsapp e linkDays.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Opcional: id da proposta existente. Omita para criar uma nova." },
+        status: { type: "string", enum: ["draft", "sent", "viewed", "accepted", "archived"], description: "Opcional: status da proposta. Novas propostas nascem como draft." },
+        content: { type: "object", description: "Conteúdo completo da proposta, nos campos do editor. companyName é obrigatório.", additionalProperties: true }
+      },
+      required: ["content"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }
   },
   {
     name: "publish_replies",
@@ -398,6 +444,52 @@ async function callTool(name, args) {
       startDate: args.startDate || iso(start),
       endDate: args.endDate || iso(end)
     }));
+  }
+
+  if (name === "list_proposals") {
+    const proposals = await listProposals();
+    return toolResult({
+      count: proposals.length,
+      proposals: proposals.map((record) => ({
+        id: record.id,
+        companyName: record.content.companyName,
+        segment: record.content.segment,
+        city: record.content.city,
+        status: record.status,
+        validUntil: record.content.validUntil || null,
+        views: record.views,
+        lastViewedAt: record.lastViewedAt,
+        createdAt: record.createdAt,
+        updatedAt: record.updatedAt
+      }))
+    });
+  }
+
+  if (name === "get_proposal") {
+    return toolResult(await getProposal(args.id));
+  }
+
+  if (name === "get_proposal_templates") {
+    return toolResult(await getProposalTemplates());
+  }
+
+  if (name === "save_proposal") {
+    if (!args.content || typeof args.content !== "object" || Array.isArray(args.content)) {
+      throw new Error("Informe o conteúdo completo da proposta.");
+    }
+    const record = await saveProposal({
+      id: args.id || undefined,
+      status: args.status || undefined,
+      content: args.content
+    });
+    return toolResult({
+      saved: true,
+      created: !args.id,
+      id: record.id,
+      companyName: record.content.companyName,
+      status: record.status,
+      updatedAt: record.updatedAt
+    });
   }
 
   if (name === "publish_replies") {
