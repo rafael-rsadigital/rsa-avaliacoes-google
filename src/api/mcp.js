@@ -2,6 +2,7 @@ import {
   getGoogleAccessToken,
   listGoogleOAuthAccounts,
   listGoogleLocations,
+  listLocationsAcrossAccounts,
   listGoogleReviews,
   listGoogleMedia,
   createGoogleLocalPost,
@@ -247,6 +248,14 @@ async function callTool(name, args) {
   }
 
   if (name === "list_locations") {
+    if (!args.accountKey) {
+      const { locations, perAccount } = await listLocationsAcrossAccounts();
+      return toolResult({
+        count: locations.length,
+        accountsChecked: perAccount.length,
+        locations: locations.map(({ accessToken, ...location }) => location)
+      });
+    }
     const accounts = await selectedAccounts(args.accountKey);
     const locations = [];
     for (const account of accounts) {

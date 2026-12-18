@@ -277,7 +277,48 @@ export async function listGoogleLocations(token) {
   if (!locations.length && accountErrors.length) {
     throw new Error("Nenhuma ficha retornada. Erros por conta: " + accountErrors.join(" | "));
   }
-  return locations;
+  const seen = new Set();
+  return locations.filter((location) => {
+    const key = String(location.locationId || location.name).match(/(locations\/[^/]+)$/)?.[1] || location.name;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+// Lista as fichas de todas as contas Google salvas sem duplicar: a mesma
+// ficha pode ser acessível por mais de uma conta conectada (ex.: conta
+// antiga e conta atual do mesmo gestor). Prefere a conta rotulada
+// "Rafael Principal", depois as contas atualizadas mais recentemente.
+// Contas com refresh token inválido são ignoradas e reportadas em errors.
+export async function listLocationsAcrossAccounts() {
+  const accounts = await listGoogleOAuthAccounts();
+  const preference = (account) =>
+    account.label === "Rafael Principal" ? 0 : account.id === "primary" ? 2 : 1;
+  const ordered = [...accounts].sort((a, b) =>
+    preference(a) - preference(b) ||
+    String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt))
+  );
+  const seen = new Map();
+  const errors = [];
+  const perAccount = [];
+  for (const account of ordered) {
+    try {
+      const token = await getGoogleAccessToken(account.id);
+      const accountLocations = await listGoogleLocations(token);
+      perAccount.push({ account, locations: accountLocations.length });
+      for (const location of accountLocations) {
+        const key = String(location.locationId || location.name).match(/(locations\/[^/]+)$/)?.[1] || location.name;
+        if (!seen.has(key)) {
+          seen.set(key, { ...location, accountKey: account.id, accountLabel: account.label, accessToken: token });
+        }
+      }
+    } catch (error) {
+      errors.push({ account, message: error.message });
+      perAccount.push({ account, locations: 0, error: error.message });
+    }
+  }
+  return { locations: [...seen.values()], errors, perAccount };
 }
 
 export async function listGoogleReviews(token, location, pendingOnly = true) {
