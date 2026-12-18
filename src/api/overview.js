@@ -9,6 +9,8 @@ export default async function handler(req, res) {
   }
   try {
     const { locations, perAccount } = await listLocationsAcrossAccounts();
+    const reportMode = req.body?.action === 'report';
+    const reportRows = [];
     const pending = [];
     const scheduled = [];
     const recentPhotos = [];
@@ -25,7 +27,8 @@ export default async function handler(req, res) {
         const location = queue.shift();
         const token = location.accessToken;
         try {
-          const reviews = await listGoogleReviews(token, location, true);
+          const reviews = await listGoogleReviews(token, location, !reportMode);
+          if (reportMode) reportRows.push({ title: location.title, reviews });
           for (const review of reviews) pending.push({ ...review, accountKey: location.accountKey });
         } catch {}
         try {
@@ -42,6 +45,7 @@ export default async function handler(req, res) {
           const posts = await listGoogleLocalPosts(token, location.name);
           for (const post of posts) {
             if (post.state === "SCHEDULED") scheduled.push({ ...post, businessName: location.title });
+            if (reportMode) { const row = reportRows.find(r => r.title === location.title); if (row) { row.postsLive = (row.postsLive||0) + (post.state==='LIVE'?1:0); row.postsScheduled = (row.postsScheduled||0) + (post.state==='SCHEDULED'?1:0); } }
           }
         } catch {}
       }
@@ -49,6 +53,18 @@ export default async function handler(req, res) {
     await Promise.all(Array.from({ length: 6 }, worker));
     pending.sort((a, b) => String(b.createTime).localeCompare(String(a.createTime)));
     scheduled.sort((a, b) => String(a.scheduledTime).localeCompare(String(b.scheduledTime)));
+    if (reportMode) {
+      const days = Number(req.body?.days) || 90;
+      const since = Date.now() - days*86400000;
+      const rows = reportRows.map(r => {
+        const recent = r.reviews.filter(x => new Date(x.createTime).getTime() >= since);
+        const starMap={ONE:1,TWO:2,THREE:3,FOUR:4,FIVE:5}; const stars = recent.map(x => starMap[x.starRating]||Number(x.starRating)||0).filter(Boolean);
+        return { title: r.title, reviews: recent.length, average: stars.length ? +(stars.reduce((a,b)=>a+b,0)/stars.length).toFixed(2) : null,
+          answered: recent.filter(x=>x.hasReply).length, pending: recent.filter(x=>!x.hasReply).length,
+          postsLive: r.postsLive||0, postsScheduled: r.postsScheduled||0 };
+      }).sort((a,b)=>b.reviews-a.reviews);
+      return res.status(200).json({ days, locationsCount, rows, generatedAt: new Date().toISOString() });
+    }
     return res.status(200).json({
       locationsCount,
       pendingCount: pending.length,
