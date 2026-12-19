@@ -1,6 +1,6 @@
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
-body{margin:0;background:linear-gradient(180deg,#dfe8f2 0,#eef2f6 340px,#eef2f6 100%);color:#17263a;font-family:"DM Sans",Arial,sans-serif}
+body{margin:0;overflow-x:clip;background:linear-gradient(180deg,#dfe8f2 0,#eef2f6 340px,#eef2f6 100%);color:#17263a;font-family:"DM Sans",Arial,sans-serif}
 .page{max-width:1180px;margin:0 auto;padding:22px 24px 110px}
 .toolbar{position:sticky;top:14px;z-index:30;display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:18px;padding:12px 16px;border:1px solid rgba(203,215,228,.85);border-radius:16px;background:rgba(255,255,255,.88);backdrop-filter:blur(14px);box-shadow:0 10px 30px rgba(23,38,58,.10)}
 .brand{font:800 15px Manrope,Arial,sans-serif;letter-spacing:.08em;color:#17263a}
@@ -26,7 +26,7 @@ body{margin:0;background:linear-gradient(180deg,#dfe8f2 0,#eef2f6 340px,#eef2f6 
 .proposal-cover-wrap{display:flex;align-items:center;justify-content:center;padding:38px;background:linear-gradient(160deg,rgba(255,255,255,.10),rgba(255,255,255,.03))}
 .proposal-cover{display:block;width:100%;height:100%;max-height:520px;object-fit:contain;border-radius:20px;background:#f4ecdd;box-shadow:0 18px 44px rgba(0,0,0,.24)}
 .proposal-expired{border:1px solid #e3b64d;background:#fff8e6;color:#5f4a08;border-radius:14px;padding:16px 18px;line-height:1.55}
-.proposal-section{background:#fff;border:1px solid #dbe3ec;border-radius:22px;padding:42px 46px;box-shadow:0 10px 30px rgba(23,38,58,.06)}
+.proposal-section{min-width:0;background:#fff;border:1px solid #dbe3ec;border-radius:22px;padding:42px 46px;box-shadow:0 10px 30px rgba(23,38,58,.06)}
 .proposal-section h2{font:800 clamp(26px,4vw,38px)/1.15 Manrope,Arial,sans-serif;letter-spacing:-.8px;margin:0 0 20px;color:#17263a}
 .proposal-section h2::after{content:"";display:block;width:54px;height:4px;border-radius:999px;background:#e3b64d;margin-top:14px}
 .proposal-closing h2::after{margin-left:auto;margin-right:auto}
@@ -117,11 +117,11 @@ body{margin:0;background:linear-gradient(180deg,#dfe8f2 0,#eef2f6 340px,#eef2f6 
 
 .proposal-hero,.proposal-closing,.proposal-testimonial-badge,.proposal-plan-badge{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 
-.proposal-carousel{position:relative}
+.proposal-carousel{position:relative;min-width:0;max-width:100%;overflow:hidden}
 .proposal-carousel-nav{display:flex;justify-content:flex-end;gap:8px;margin-bottom:12px}
 .proposal-carousel-nav button{width:40px;height:40px;border:1px solid #cbd7e4;border-radius:50%;background:#fff;color:#17263a;font-size:22px;line-height:1;cursor:pointer}
 .proposal-carousel-nav button:hover{background:#f4f7fa}
-.proposal-carousel-track{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 2px 14px;scrollbar-width:thin}
+.proposal-carousel-track{display:flex;gap:14px;max-width:100%;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 2px 14px;scrollbar-width:thin}
 .proposal-review{flex:0 0 min(360px,86vw);scroll-snap-align:start;border:1px solid #dbe3ec;border-radius:16px;padding:20px;background:#fff;box-shadow:0 6px 18px rgba(23,38,58,.05)}
 .proposal-review-head{display:flex;align-items:center;gap:12px;margin-bottom:12px}
 .proposal-review-avatar{width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font:700 18px Manrope,Arial,sans-serif;flex:0 0 auto}
