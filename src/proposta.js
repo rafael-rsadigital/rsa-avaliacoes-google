@@ -355,7 +355,8 @@
     const pdfButton = document.getElementById("pdfBtn");
     const params = new URLSearchParams(window.location.search);
     const token = params.get("token") || "";
-    const code = params.get("code") || "";
+    const pathCode = window.location.pathname.match(/^\/p\/([A-Za-z0-9]{8})\/?$/);
+    const code = params.get("code") || (pathCode ? pathCode[1] : "");
     pdfButton.addEventListener("click", () => window.print());
     if (!token && !code) {
       box.innerHTML = "";
