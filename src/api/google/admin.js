@@ -23,6 +23,7 @@ import {
   getProposal,
   getProposalTemplates,
   getPublicProposal,
+  getPublicProposalByCode,
   getRsaGoogleTestimonials,
   listProposals,
   revokeProposalLink,
@@ -353,7 +354,7 @@ export default async function handler(req, res) {
         break;
       case "proposal-link": {
         const proposal = await getProposal(body.id);
-        result = { status: 200, data: createProposalLink(proposal) };
+        result = { status: 200, data: await createProposalLink(proposal) };
         break;
       }
       case "proposal-revoke":
@@ -374,7 +375,9 @@ export default async function handler(req, res) {
       case "proposal-public":
         result = {
           status: 200,
-          data: await getPublicProposal(body.token, { countView: !hasValidSession(req) })
+          data: body.code
+            ? await getPublicProposalByCode(body.code, { countView: !hasValidSession(req) })
+            : await getPublicProposal(body.token, { countView: !hasValidSession(req) })
         };
         break;
       case "categories":

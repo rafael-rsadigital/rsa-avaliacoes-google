@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import {
   listGoogleReviews,
   listLocationsAcrossAccounts,
@@ -345,6 +345,8 @@ function cleanRecord(record) {
     createdAt: cleanProposalText(record.createdAt, 40) || new Date().toISOString(),
     updatedAt: cleanProposalText(record.updatedAt, 40) || new Date().toISOString(),
     linkVersion: cleanInteger(record.linkVersion, 1, 1000000, 1),
+    shortCode: /^[A-Za-z0-9]{8}$/.test(record.shortCode || "") ? record.shortCode : "",
+    linkExpiresAt: cleanProposalText(record.linkExpiresAt, 40) || null,
     content: sanitizeProposalContent(record.content || {})
   };
 }
@@ -410,6 +412,8 @@ export async function saveProposal(body = {}) {
       createdAt: now,
       updatedAt: now,
       linkVersion: 1,
+      shortCode: "",
+      linkExpiresAt: null,
       content
     };
   }
@@ -429,6 +433,8 @@ export async function duplicateProposal(id) {
     createdAt: now,
     updatedAt: now,
     linkVersion: 1,
+    shortCode: "",
+    linkExpiresAt: null,
     content: {
       ...original.content,
       companyName: cleanProposalText(original.content.companyName + " (cópia)", 180)
@@ -447,25 +453,70 @@ export async function deleteProposal(id) {
 export async function revokeProposalLink(id) {
   const record = await getProposal(id);
   record.linkVersion += 1;
+  record.shortCode = "";
+  record.linkExpiresAt = null;
   record.updatedAt = new Date().toISOString();
   await writeJson(proposalPath(record.id), record);
   return record;
 }
 
-export function createProposalLink(record) {
+function generateShortCode() {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+  const bytes = randomBytes(8);
+  return Array.from(bytes, byte => alphabet[byte % alphabet.length]).join("");
+}
+
+export async function createProposalLink(record) {
   const days = cleanInteger(record.content?.linkDays, 1, 365, 30);
   const exp = Date.now() + days * 24 * 60 * 60 * 1000;
-  const token = signState({
-    scope: "proposal",
-    proposalId: record.id,
-    linkVersion: record.linkVersion,
-    exp
-  });
+  if (!record.shortCode) {
+    const existing = new Set((await listProposals()).map(item => item.shortCode).filter(Boolean));
+    do { record.shortCode = generateShortCode(); } while (existing.has(record.shortCode));
+  }
+  record.linkExpiresAt = new Date(exp).toISOString();
+  record.updatedAt = new Date().toISOString();
+  await writeJson(proposalPath(record.id), record);
   return {
-    sharePath: "/proposta.html?token=" + encodeURIComponent(token),
-    shareExpiresAt: new Date(exp).toISOString(),
+    sharePath: "/p/" + record.shortCode,
+    shortCode: record.shortCode,
+    shareExpiresAt: record.linkExpiresAt,
     shareValidDays: days
   };
+}
+
+async function publicProposalResult(record, exp, countView) {
+  if (countView) {
+    record.views += 1;
+    record.lastViewedAt = new Date().toISOString();
+    if (record.status === "draft" || record.status === "sent") record.status = "viewed";
+    await writeJson(proposalPath(record.id), record).catch(() => {});
+  }
+  return {
+    proposal: {
+      id: record.id,
+      status: record.status,
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
+      content: record.content
+    },
+    shareExpiresAt: exp ? new Date(exp).toISOString() : null
+  };
+}
+
+export async function getPublicProposalByCode(code, { countView = true } = {}) {
+  const cleanCode = cleanProposalText(code, 16);
+  if (!/^[A-Za-z0-9]{8}$/.test(cleanCode)) {
+    throw httpError(401, "Este link de proposta é inválido ou expirou.");
+  }
+  const record = (await listProposals()).find(item => item.shortCode === cleanCode);
+  if (!record) {
+    throw httpError(401, "Este link de proposta é inválido ou foi revogado. Peça um novo link à RSA Digital.");
+  }
+  const exp = record.linkExpiresAt ? Date.parse(record.linkExpiresAt) : NaN;
+  if (!Number.isFinite(exp) || exp <= Date.now()) {
+    throw httpError(401, "Este link de proposta expirou. Peça um novo link à RSA Digital.");
+  }
+  return publicProposalResult(record, exp, countView);
 }
 
 export async function getPublicProposal(token, { countView = true } = {}) {
@@ -485,22 +536,7 @@ export async function getPublicProposal(token, { countView = true } = {}) {
   if (Number(payload.linkVersion) !== record.linkVersion) {
     throw httpError(401, "Este link de proposta foi revogado. Peça um novo link à RSA Digital.");
   }
-  if (countView) {
-    record.views += 1;
-    record.lastViewedAt = new Date().toISOString();
-    if (record.status === "draft" || record.status === "sent") record.status = "viewed";
-    await writeJson(proposalPath(record.id), record).catch(() => {});
-  }
-  return {
-    proposal: {
-      id: record.id,
-      status: record.status,
-      createdAt: record.createdAt,
-      updatedAt: record.updatedAt,
-      content: record.content
-    },
-    shareExpiresAt: new Date(payload.exp).toISOString()
-  };
+  return publicProposalResult(record, payload.exp, countView);
 }
 
 function slugify(value, fallback) {

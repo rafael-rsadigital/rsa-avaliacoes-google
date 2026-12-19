@@ -57,7 +57,7 @@ A ferramenta de publicação deve ser chamada somente depois da aprovação expl
 
 Na Central, a tela Propostas permite montar propostas em nome da RSA Digital Consultoria, com insight da análise do Perfil da Empresa, importância do site, concorrentes com print, depoimentos da ficha Rafael - RSA Digital, depoimentos em vídeo, apresentação de Rafael Assis, planos, formas de pagamento e FAQ.
 
-- Cada proposta gera um link público assinado, com validade configurável e revogação por troca de versão do token.
+- Cada proposta gera um link curto público no formato `/p/AbCd1234`, com validade configurável. Revogar troca o código e invalida o link anterior; links antigos com token assinado continuam funcionando até expirar ou revogar.
 - A página `/proposta.html` é responsiva e possui versão de impressão para salvar em PDF. No PDF, vídeos viram cards com link clicável para assistir na proposta online.
 - A Central registra status, número de visualizações e última abertura. Abertura com a sessão da Central não conta como visualização do cliente.
 - Textos, planos, pagamento, FAQ, depoimentos selecionados e biblioteca de vídeos podem ser salvos como modelo reutilizável.

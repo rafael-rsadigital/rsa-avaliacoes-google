@@ -308,8 +308,9 @@
     const pdfButton = document.getElementById("pdfBtn");
     const params = new URLSearchParams(window.location.search);
     const token = params.get("token") || "";
+    const code = params.get("code") || "";
     pdfButton.addEventListener("click", () => window.print());
-    if (!token) {
+    if (!token && !code) {
       box.innerHTML = "";
       const state = el("div", "state error");
       state.append(
@@ -323,7 +324,7 @@
       const response = await fetch("/api/google/admin", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "proposal-public", token })
+        body: JSON.stringify({ action: "proposal-public", token, code })
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message || "Não foi possível abrir esta proposta.");
