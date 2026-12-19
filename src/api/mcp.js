@@ -13,6 +13,7 @@ import {
   safeEqual
 } from "../lib/google.js";
 import { listPhotos } from "../lib/photos.js";
+import { resolveGoogleLocationName } from "../lib/resolve-google-location.js";
 import { buildPerformanceReport } from "../lib/report.js";
 import {
   getProposal,
@@ -22,7 +23,21 @@ import {
   signProposalUpload
 } from "../lib/proposals.js";
 
-const SERVER = { name: "rsa-digital-avaliacoes", version: "1.3.0" };
+const SERVER = { name: "rsa-digital-avaliacoes", version: "1.4.0" };
+
+const MEDIA_CATEGORIES = ["ADDITIONAL", "EXTERIOR", "INTERIOR", "PRODUCT", "AT_WORK", "FOOD_AND_DRINK", "MENU", "COMMON_AREA", "ROOMS", "TEAMS"];
+
+// Same public-URL guard used by the Central gallery upload in src/api/media.js.
+function validPublicImageUrl(value) {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || !url.hostname || url.username || url.password) return false;
+    const host = url.hostname.toLowerCase();
+    if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return false;
+    if (/^(127\.|10\.|192\.168\.|169\.254\.)/.test(host) || /^172\.(1[6-9]|2[0-9]|3[01])\./.test(host)) return false;
+    return true;
+  } catch { return false; }
+}
 
 const TOOLS = [
   {
@@ -71,6 +86,22 @@ const TOOLS = [
       additionalProperties: false
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+  },
+  {
+    name: "upload_location_media",
+    description: "ENVIA uma foto para a galeria de uma ficha do Perfil da Empresa a partir de uma URL pública HTTPS, na categoria informada. Só chame depois que o usuário aprovar explicitamente a foto, a ficha e a categoria. Não é idempotente: chamar de novo com a mesma URL duplica a foto na galeria, então confira list_location_media antes de repetir após qualquer erro ou timeout.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        accountKey: { type: "string", description: "Identificador retornado por list_google_accounts." },
+        locationName: { type: "string", description: "Recurso completo da ficha retornado por list_locations." },
+        sourceUrl: { type: "string", description: "URL pública HTTPS da foto, acessível pelo Google no momento do envio." },
+        category: { type: "string", enum: MEDIA_CATEGORIES, default: "ADDITIONAL", description: "Categoria da foto na galeria. EXTERIOR para fachada e rua, INTERIOR para dentro da loja, ADDITIONAL para o restante." }
+      },
+      required: ["accountKey", "locationName", "sourceUrl"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
   },
   {
     name: "list_client_photos",
@@ -394,6 +425,49 @@ async function callTool(name, args) {
     const token = await getGoogleAccessToken(accounts[0].id);
     const media = await listGoogleMedia(token, args.locationName);
     return toolResult({ count: media.length, media });
+  }
+
+  if (name === "upload_location_media") {
+    const category = args.category || "ADDITIONAL";
+    if (!/^accounts\/[^/]+\/locations\/[^/]+$/.test(args.locationName || "") && !/^locations\/[^/]+$/.test(args.locationName || "")) {
+      throw new Error("Ficha Google inválida.");
+    }
+    if (!validPublicImageUrl(args.sourceUrl || "")) {
+      throw new Error("Informe um link público HTTPS válido para a imagem.");
+    }
+    if (!MEDIA_CATEGORIES.includes(category)) {
+      throw new Error("Categoria de foto inválida.");
+    }
+    const accounts = await selectedAccounts(args.accountKey);
+    const token = await getGoogleAccessToken(accounts[0].id);
+    const resolvedLocationName = await resolveGoogleLocationName(token, args.locationName);
+    const response = await fetch("https://mybusiness.googleapis.com/v4/" + resolvedLocationName + "/media", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mediaFormat: "PHOTO",
+        locationAssociation: { category },
+        sourceUrl: args.sourceUrl
+      }),
+      cache: "no-store"
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.error?.message || data.message || "O Google não conseguiu adicionar a foto à galeria.");
+    }
+    return toolResult({
+      success: true,
+      message: "Foto enviada ao Perfil da Empresa.",
+      media: {
+        name: data.name || null,
+        mediaFormat: data.mediaFormat || null,
+        category: data.locationAssociation?.category || category,
+        googleUrl: data.googleUrl || null,
+        thumbnailUrl: data.thumbnailUrl || null,
+        sourceUrl: data.sourceUrl || args.sourceUrl,
+        createTime: data.createTime || null
+      }
+    });
   }
 
   if (name === "list_client_photos") {
