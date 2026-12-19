@@ -18,10 +18,11 @@ import {
   getProposal,
   getProposalTemplates,
   listProposals,
-  saveProposal
+  saveProposal,
+  signProposalUpload
 } from "../lib/proposals.js";
 
-const SERVER = { name: "rsa-digital-avaliacoes", version: "1.2.0" };
+const SERVER = { name: "rsa-digital-avaliacoes", version: "1.3.0" };
 
 const TOOLS = [
   {
@@ -244,6 +245,22 @@ const TOOLS = [
       additionalProperties: false
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }
+  },
+  {
+    name: "sign_proposal_upload",
+    description: "Gera uma URL assinada para enviar uma imagem ou vídeo de proposta ao armazenamento público do sistema e retorna a URL pública final. Use para capa, print de concorrente, foto do Rafael ou depoimento em vídeo, e depois grave a publicUrl no conteúdo com save_proposal. A URL assinada é de uso único e expira; envie o arquivo com PUT para uploadUrl.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        kind: { type: "string", enum: ["cover", "competitor", "about", "video"] },
+        extension: { type: "string", description: "Extensão do arquivo: jpg, jpeg, png ou webp para imagem; mp4, mov ou webm para vídeo." },
+        fileName: { type: "string", description: "Nome base do arquivo, sem extensão." },
+        proposalId: { type: "string", description: "Opcional: id da proposta dona do arquivo. Sem ele, vai para a biblioteca." }
+      },
+      required: ["kind", "extension"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false }
   },
   {
     name: "publish_replies",
@@ -490,6 +507,15 @@ async function callTool(name, args) {
       status: record.status,
       updatedAt: record.updatedAt
     });
+  }
+
+  if (name === "sign_proposal_upload") {
+    return toolResult(await signProposalUpload({
+      kind: args.kind,
+      extension: args.extension,
+      fileName: args.fileName || args.kind,
+      proposalId: args.proposalId || undefined
+    }));
   }
 
   if (name === "publish_replies") {

@@ -44,6 +44,8 @@ A central web também permite publicar imagens usando links públicos HTTPS, sem
 - `get_performance_report`: lê o relatório de desempenho de uma ficha, com visualizações, interações, comparação com o período anterior, palavras-chave mensais e resumo de avaliações.
 - `list_proposals`, `get_proposal` e `get_proposal_templates`: leem as propostas comerciais salvas, uma proposta completa e o modelo reutilizável.
 - `save_proposal`: cria um rascunho de proposta ou atualiza o conteúdo inteiro de uma existente. Não gera link do cliente nem envia nada; o link continua sendo copiado na Central.
+- `sign_proposal_upload`: gera URL assinada para enviar imagem ou vídeo de proposta e retorna a URL pública final.
+- A página da proposta tem imagem padrão de prévia de link (`og:image`) para WhatsApp e redes sociais, igual para todos os links.
 
 ## Relatório de desempenho por empresa
 
