@@ -89,12 +89,6 @@
     if (content.validUntil) metaParts.push("válida até " + formatDate(content.validUntil));
     metaParts.push("por Rafael Assis");
     heroCopy.append(el("p", "proposal-hero-meta", metaParts.join(" · ")));
-    const heroActions = el("div", "proposal-hero-actions");
-    const pdfButton = el("button", "proposal-button is-gold", "Baixar PDF");
-    pdfButton.type = "button";
-    pdfButton.addEventListener("click", () => window.print());
-    heroActions.append(pdfButton);
-    heroCopy.append(heroActions);
     hero.append(heroCopy);
     if (content.coverImageUrl) {
       const coverWrap = el("div", "proposal-cover-wrap");
