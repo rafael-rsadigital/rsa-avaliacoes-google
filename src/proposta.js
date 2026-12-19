@@ -90,8 +90,6 @@
     metaParts.push("por Rafael Assis");
     heroCopy.append(el("p", "proposal-hero-meta", metaParts.join(" · ")));
     const heroActions = el("div", "proposal-hero-actions");
-    const heroWhatsapp = whatsappButton(content);
-    if (heroWhatsapp) heroActions.append(heroWhatsapp);
     const pdfButton = el("button", "proposal-button is-gold", "Baixar PDF");
     pdfButton.type = "button";
     pdfButton.addEventListener("click", () => window.print());
