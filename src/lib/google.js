@@ -400,7 +400,7 @@ export async function createGoogleLocalPost(token, locationName, { summary, sour
 
 export async function listGoogleLocalPosts(token, locationName) {
   const url = new URL(GOOGLE_API + "/" + locationName + "/localPosts");
-  url.searchParams.set("pageSize", "20");
+  url.searchParams.set("pageSize", "50");
   const page = await googleGet(url, token);
   return (page.localPosts || []).map((post) => ({
     name: post.name || null,
