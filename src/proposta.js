@@ -84,11 +84,11 @@
     heroCopy.append(el("p", "proposal-hero-subtitle",
       (content.contactName ? content.contactName + ", preparei" : "Preparei") +
       " esta proposta a partir da análise do perfil de vocês no Google e da comparação com outros espaços do segmento."));
-    const meta = el("div", "proposal-hero-meta");
-    if (proposal.createdAt) meta.append(el("span", "", "Preparada em " + formatDate(proposal.createdAt)));
-    if (content.validUntil) meta.append(el("span", "", "Válida até " + formatDate(content.validUntil)));
-    meta.append(el("span", "", "Por Rafael Assis"));
-    heroCopy.append(meta);
+    const metaParts = [];
+    if (proposal.createdAt) metaParts.push("Preparada em " + formatDate(proposal.createdAt));
+    if (content.validUntil) metaParts.push("válida até " + formatDate(content.validUntil));
+    metaParts.push("por Rafael Assis");
+    heroCopy.append(el("p", "proposal-hero-meta", metaParts.join(" · ")));
     const heroActions = el("div", "proposal-hero-actions");
     const heroWhatsapp = whatsappButton(content);
     if (heroWhatsapp) heroActions.append(heroWhatsapp);
@@ -160,7 +160,7 @@
     }
 
     if ((content.testimonials || []).length || (content.videos || []).length) {
-      const testimonials = section("Quem já confiou");
+      const testimonials = section("Depoimentos da RSA Digital extraídos do Google");
       testimonials.id = "depoimentos";
       const summary = content.testimonialSummary || {};
       if (summary.total) {
@@ -172,16 +172,52 @@
         testimonials.append(badge);
       }
       if ((content.testimonials || []).length) {
-        const cards = el("div", "proposal-cards");
+        const carousel = el("div", "proposal-carousel");
+        const track = el("div", "proposal-carousel-track");
+        const avatarColors = ["#7b1fa2", "#1565c0", "#00838f", "#2e7d32", "#ef6c00", "#c62828", "#4527a0", "#00695c"];
         content.testimonials.forEach(item => {
-          const card = el("article", "proposal-card");
+          const card = el("article", "proposal-review");
+          const head = el("div", "proposal-review-head");
+          const name = String(item.name || "Cliente RSA Digital");
+          const avatar = el("span", "proposal-review-avatar", name.trim().charAt(0).toUpperCase());
+          let hash = 0;
+          for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+          avatar.style.background = avatarColors[hash % avatarColors.length];
+          const identity = el("div", "proposal-review-identity");
+          identity.append(el("strong", "", name));
+          if (item.date) identity.append(el("span", "", formatDate(item.date)));
+          head.append(avatar, identity);
+          card.append(head);
           card.append(el("div", "proposal-stars", "★".repeat(Math.max(1, Math.min(5, item.rating || 5)))));
-          paragraphs(card, item.text);
-          card.append(el("h3", "", item.name));
-          if (item.date) card.append(el("p", "", formatDate(item.date)));
-          cards.append(card);
+          const text = el("p", "proposal-review-text", item.text || "");
+          card.append(text);
+          if (String(item.text || "").length > 220) {
+            const toggle = el("button", "proposal-review-toggle", "Ler comentário completo");
+            toggle.type = "button";
+            toggle.addEventListener("click", () => {
+              const expanded = card.classList.toggle("is-expanded");
+              toggle.textContent = expanded ? "Ver menos" : "Ler comentário completo";
+            });
+            card.append(toggle);
+          }
+          track.append(card);
         });
-        testimonials.append(cards);
+        const nav = el("div", "proposal-carousel-nav");
+        const previous = el("button", "", "‹");
+        previous.type = "button";
+        previous.setAttribute("aria-label", "Depoimento anterior");
+        const next = el("button", "", "›");
+        next.type = "button";
+        next.setAttribute("aria-label", "Próximo depoimento");
+        const scrollByCard = direction => {
+          const card = track.querySelector(".proposal-review");
+          track.scrollBy({ left: direction * ((card ? card.offsetWidth : 340) + 14), behavior: "smooth" });
+        };
+        previous.addEventListener("click", () => scrollByCard(-1));
+        next.addEventListener("click", () => scrollByCard(1));
+        nav.append(previous, next);
+        carousel.append(nav, track);
+        testimonials.append(carousel);
       }
       if ((content.videos || []).length) {
         testimonials.append(el("h3", "", "Depoimentos em áudio e vídeo"));
@@ -252,12 +288,23 @@
 
     if (content.paymentText || content.paymentOptionsText) {
       const payment = section("Formas de pagamento");
-      paragraphs(payment, content.paymentText);
       const options = lines(content.paymentOptionsText);
       if (options.length) {
-        const wrap = el("div", "proposal-payment-options");
-        options.forEach(option => wrap.append(el("span", "", option)));
-        payment.append(wrap);
+        const list = el("div", "proposal-payment-list");
+        options.forEach(option => {
+          const row = el("div", "proposal-payment-row");
+          const separator = option.includes("|") ? "|" : ",";
+          const [value, ...rest] = option.split(separator);
+          row.append(el("strong", "", value.trim()));
+          if (rest.length) row.append(el("span", "", rest.join(separator).trim()));
+          list.append(row);
+        });
+        payment.append(list);
+      }
+      if (content.paymentText) {
+        const notes = el("div", "proposal-payment-notes");
+        paragraphs(notes, content.paymentText);
+        payment.append(notes);
       }
       doc.append(payment);
     }
