@@ -163,11 +163,11 @@
       const testimonials = section("Depoimentos da RSA Digital extraídos do Google");
       testimonials.id = "depoimentos";
       const summary = content.testimonialSummary || {};
-      if (summary.total) {
+      if (summary.rating) {
         const badge = el("div", "proposal-testimonial-badge");
         badge.append(
-          el("span", "", Number(summary.rating || 0).toLocaleString("pt-BR", { minimumFractionDigits: 1 }) + " ★★★★★"),
-          document.createTextNode(summary.total + " avaliações no Google")
+          el("span", "", Number(summary.rating).toLocaleString("pt-BR", { minimumFractionDigits: 1 }) + " ★★★★★"),
+          document.createTextNode("avaliações no Google")
         );
         testimonials.append(badge);
       }
@@ -217,6 +217,25 @@
         next.addEventListener("click", () => scrollByCard(1));
         nav.append(previous, next);
         carousel.append(nav, track);
+        if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          let autoPaused = false;
+          const pauseAuto = () => { autoPaused = true; };
+          const resumeAuto = () => { autoPaused = false; };
+          carousel.addEventListener("pointerenter", pauseAuto);
+          carousel.addEventListener("pointerleave", resumeAuto);
+          carousel.addEventListener("focusin", pauseAuto);
+          carousel.addEventListener("focusout", resumeAuto);
+          track.addEventListener("touchstart", pauseAuto, { passive: true });
+          setInterval(() => {
+            if (autoPaused || document.hidden) return;
+            const maxScroll = track.scrollWidth - track.clientWidth;
+            if (track.scrollLeft >= maxScroll - 8) {
+              track.scrollTo({ left: 0, behavior: "smooth" });
+            } else {
+              scrollByCard(1);
+            }
+          }, 4000);
+        }
         testimonials.append(carousel);
       }
       if ((content.videos || []).length) {
