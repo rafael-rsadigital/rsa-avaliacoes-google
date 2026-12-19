@@ -9,7 +9,20 @@
 
   function paragraphs(container, text) {
     String(text || "").split(/\n{2,}/).map(part => part.trim()).filter(Boolean)
-      .forEach(part => container.append(el("p", "", part)));
+      .forEach(part => {
+        if (part.startsWith("## ")) {
+          container.append(el("h3", "proposal-topic", part.slice(3).trim()));
+          return;
+        }
+        const partLines = part.split("\n").map(line => line.trim()).filter(Boolean);
+        if (partLines.length && partLines.every(line => line.startsWith("- "))) {
+          const list = el("ul", "proposal-list is-compact");
+          partLines.forEach(line => list.append(el("li", "", line.slice(2).trim())));
+          container.append(list);
+          return;
+        }
+        container.append(el("p", "", part));
+      });
   }
 
   function lines(text) {
@@ -65,10 +78,12 @@
     heroCopy.append(el("div", "proposal-kicker", "RSA Digital Consultoria"));
     heroCopy.append(el("h1", "", "Proposta para " + (content.companyName || "sua empresa")));
     const subtitleParts = [content.segment, content.city].filter(Boolean);
+    if (subtitleParts.length) {
+      heroCopy.append(el("p", "proposal-hero-segment", subtitleParts.join(" · ")));
+    }
     heroCopy.append(el("p", "proposal-hero-subtitle",
       (content.contactName ? content.contactName + ", preparei" : "Preparei") +
-      " esta proposta para fortalecer a presença da sua empresa no Google, transformar buscas em contatos e diferenciar a sua marca no segmento" +
-      (subtitleParts.length ? " de " + subtitleParts.join(" em ") : "") + "."));
+      " esta proposta a partir da análise do perfil de vocês no Google e da comparação com outros espaços do segmento."));
     const meta = el("div", "proposal-hero-meta");
     if (proposal.createdAt) meta.append(el("span", "", "Preparada em " + formatDate(proposal.createdAt)));
     if (content.validUntil) meta.append(el("span", "", "Válida até " + formatDate(content.validUntil)));
@@ -84,10 +99,12 @@
     heroCopy.append(heroActions);
     hero.append(heroCopy);
     if (content.coverImageUrl) {
+      const coverWrap = el("div", "proposal-cover-wrap");
       const cover = el("img", "proposal-cover");
       cover.src = content.coverImageUrl;
       cover.alt = "Imagem de " + (content.companyName || "empresa");
-      hero.append(cover);
+      coverWrap.append(cover);
+      hero.append(coverWrap);
     }
     doc.append(hero);
 
@@ -101,7 +118,10 @@
       const insight = section(content.insightTitle || "O que eu vi no seu perfil do Google");
       paragraphs(insight, content.insightText);
       const opportunities = bulletList(content.opportunitiesText);
-      if (opportunities) insight.append(opportunities);
+      if (opportunities) {
+        insight.append(el("h3", "proposal-topic", "O que eu faria primeiro"));
+        insight.append(opportunities);
+      }
       doc.append(insight);
     }
 
@@ -113,7 +133,7 @@
 
     if ((content.competitors || []).length) {
       const competitors = section("Seus concorrentes já estão se mexendo");
-      competitors.append(el("p", "", "Veja como empresas do mesmo segmento estão se apresentando para quem procura no Google. A ideia não é copiar ninguém: é entender o nível da disputa e ocupar o seu espaço com mais clareza e confiança."));
+      competitors.append(el("p", "", "Estes são alguns espaços com os quais vocês disputam o mesmo casal. A comparação ajuda a enxergar onde o Ilha de Cocagne está hoje e o que pode melhorar."));
       const cards = el("div", "proposal-cards");
       content.competitors.forEach(competitor => {
         const card = el("article", "proposal-card");
@@ -196,11 +216,13 @@
       const about = section(content.aboutTitle || "Prazer, eu sou Rafael Assis");
       const layout = el("div", content.aboutPhotoUrl ? "proposal-about" : "");
       if (content.aboutPhotoUrl) {
+        const photoWrap = el("div", "proposal-about-photo");
         const photo = el("img");
         photo.src = content.aboutPhotoUrl;
         photo.alt = "Rafael Assis";
         photo.loading = "lazy";
-        layout.append(photo);
+        photoWrap.append(photo);
+        layout.append(photoWrap);
       }
       const copy = el("div");
       paragraphs(copy, content.aboutText);
@@ -211,7 +233,7 @@
 
     if ((content.plans || []).length) {
       const plans = section("Planos e investimento");
-      plans.append(el("p", "", "Escolha o caminho que faz mais sentido para o momento da sua empresa. Se quiser, eu te ajudo a comparar as opções no WhatsApp."));
+      plans.append(el("p", "", "Separei três caminhos possíveis. Se ficar alguma dúvida entre eles, eu explico com calma no WhatsApp."));
       const cards = el("div", "proposal-cards" + (content.plans.length >= 3 ? " is-three" : ""));
       content.plans.forEach(plan => {
         const card = el("article", "proposal-card proposal-plan" + (plan.recommended ? " is-recommended" : ""));
