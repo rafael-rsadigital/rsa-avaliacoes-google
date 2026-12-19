@@ -14,8 +14,8 @@ body{margin:0;overflow-x:clip;background:linear-gradient(180deg,#dfe8f2 0,#eef2f
 .state{background:#fff;border:1px solid #dbe3ec;border-radius:16px;padding:28px;line-height:1.6}
 .state h1{margin-top:0;font-family:Manrope,Arial,sans-serif}
 .state.error{border-color:#efb3b8;background:#fff5f6}
-.proposal-doc{display:grid;gap:22px}
-.proposal-hero{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(320px,.92fr);overflow:hidden;border-radius:26px;background:radial-gradient(circle at 88% 12%,rgba(56,189,248,.22),transparent 34%),linear-gradient(145deg,#0b1727,#1c3048);color:#fff;box-shadow:0 22px 54px rgba(23,38,58,.22)}
+.proposal-doc{display:grid;grid-template-columns:minmax(0,1fr);gap:22px}
+.proposal-hero{min-width:0;max-width:100%;display:grid;grid-template-columns:minmax(0,1.08fr) minmax(320px,.92fr);overflow:hidden;border-radius:26px;background:radial-gradient(circle at 88% 12%,rgba(56,189,248,.22),transparent 34%),linear-gradient(145deg,#0b1727,#1c3048);color:#fff;box-shadow:0 22px 54px rgba(23,38,58,.22)}
 .proposal-hero-copy{padding:56px 52px;display:flex;flex-direction:column;justify-content:center}
 .proposal-kicker{color:#e3b64d;font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;margin-bottom:14px}
 .proposal-hero h1{font:800 clamp(32px,6vw,54px)/1.05 Manrope,Arial,sans-serif;letter-spacing:-1.4px;margin:0 0 16px;overflow-wrap:anywhere}
@@ -158,3 +158,7 @@ body{margin:0;overflow-x:clip;background:linear-gradient(180deg,#dfe8f2 0,#eef2f
 @media print{
   .proposal-plan-choose,.proposal-choice{display:none!important}
 }
+
+.proposal-section,.proposal-carousel,.proposal-carousel-track{max-width:100%}
+.proposal-carousel-track{width:100%}
+img,video{max-width:100%}
