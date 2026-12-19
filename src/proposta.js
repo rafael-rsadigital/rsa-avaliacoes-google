@@ -286,6 +286,66 @@
       doc.append(about);
     }
 
+    let selectedPlan = null;
+    let selectedPayment = "";
+    const choiceBox = el("div", "proposal-choice");
+    const planButtons = [];
+
+    function paymentChoicesFor(plan) {
+      const defined = lines(content.paymentOptionsText);
+      if (plan.recommended && defined.length) {
+        return defined.map(option => option.replace(/\s*\|\s*/, " — "));
+      }
+      const choices = [];
+      if (plan.price) choices.push("Pix à vista — " + plan.price + (plan.period && plan.period.includes("domínio") ? " + domínio" : ""));
+      choices.push("Cartão de crédito");
+      choices.push("Quero conversar sobre o pagamento");
+      return choices;
+    }
+
+    function renderChoice() {
+      choiceBox.innerHTML = "";
+      if (!selectedPlan) {
+        choiceBox.append(el("p", "proposal-choice-empty",
+          "Escolha um plano acima, no botão \"Quero este\", e me diga aqui como prefere pagar."));
+        return;
+      }
+      const summary = el("p", "proposal-choice-summary");
+      summary.append(document.createTextNode("Você escolheu: "));
+      summary.append(el("strong", "", selectedPlan.name + (selectedPlan.price ? " — " + selectedPlan.price : "")));
+      choiceBox.append(summary);
+      choiceBox.append(el("p", "proposal-choice-label", "Como você prefere pagar?"));
+      const choices = el("div", "proposal-choice-options");
+      paymentChoicesFor(selectedPlan).forEach(choice => {
+        const button = el("button", "proposal-choice-option" + (choice === selectedPayment ? " is-selected" : ""));
+        button.type = "button";
+        button.append(el("span", "proposal-choice-radio", choice === selectedPayment ? "●" : "○"));
+        button.append(document.createTextNode(choice));
+        button.addEventListener("click", () => {
+          selectedPayment = choice;
+          renderChoice();
+        });
+        choices.append(button);
+      });
+      choiceBox.append(choices);
+      const digits = String(content.whatsapp || "").replace(/\D/g, "");
+      if (digits) {
+        const message = "Olá, Rafael! Recebi a proposta da RSA Digital para o " +
+          (content.companyName || "minha empresa") + ". Quero o plano " + selectedPlan.name +
+          (selectedPlan.price ? " (" + selectedPlan.price + ")" : "") +
+          ". A forma de pagamento que prefiro é: " + selectedPayment +
+          ". Podemos conversar sobre os próximos passos?";
+        const cta = el("a", "proposal-button is-whatsapp proposal-choice-cta" + (selectedPayment ? "" : " is-disabled"),
+          selectedPayment ? "Confirmar no WhatsApp" : "Escolha a forma de pagamento");
+        cta.href = selectedPayment
+          ? "https://wa.me/" + digits + "?text=" + encodeURIComponent(message)
+          : "#pagamento";
+        if (selectedPayment) { cta.target = "_blank"; cta.rel = "noopener"; }
+        choiceBox.append(cta);
+      }
+    }
+    renderChoice();
+
     if ((content.plans || []).length) {
       const plans = section("Planos e investimento");
       plans.append(el("p", "", "Separei três caminhos possíveis. Se ficar alguma dúvida entre eles, eu explico com calma no WhatsApp."));
@@ -299,14 +359,32 @@
         if (plan.period) card.append(el("div", "proposal-period", plan.period));
         const features = bulletList(plan.featuresText);
         if (features) card.append(features);
+        const choose = el("button", "proposal-button proposal-plan-choose" + (plan.recommended ? " is-gold" : ""), "Quero este");
+        choose.type = "button";
+        choose.addEventListener("click", () => {
+          selectedPlan = plan;
+          selectedPayment = "";
+          planButtons.forEach(item => {
+            const active = item.plan === plan;
+            item.button.textContent = active ? "Selecionado ✓" : "Quero este";
+            item.card.classList.toggle("is-selected", active);
+          });
+          renderChoice();
+          const paymentSection = document.getElementById("pagamento");
+          if (paymentSection) paymentSection.scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+        planButtons.push({ plan, button: choose, card });
+        card.append(choose);
         cards.append(card);
       });
       plans.append(cards);
       doc.append(plans);
     }
 
-    if (content.paymentText || content.paymentOptionsText) {
+    if (content.paymentText || content.paymentOptionsText || (content.plans || []).length) {
       const payment = section("Formas de pagamento");
+      payment.id = "pagamento";
+      payment.append(choiceBox);
       const options = lines(content.paymentOptionsText);
       if (options.length) {
         const list = el("div", "proposal-payment-list");
