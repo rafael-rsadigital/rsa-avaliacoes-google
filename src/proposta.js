@@ -175,6 +175,16 @@
           let hash = 0;
           for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
           avatar.style.background = avatarColors[hash % avatarColors.length];
+          if (item.photoUrl) {
+            const photo = document.createElement("img");
+            photo.src = item.photoUrl;
+            photo.alt = "";
+            photo.loading = "lazy";
+            photo.referrerPolicy = "no-referrer";
+            photo.addEventListener("error", () => { photo.remove(); avatar.textContent = name.trim().charAt(0).toUpperCase(); });
+            avatar.textContent = "";
+            avatar.append(photo);
+          }
           const identity = el("div", "proposal-review-identity");
           identity.append(el("strong", "", name));
           if (item.date) identity.append(el("span", "", formatDate(item.date)));

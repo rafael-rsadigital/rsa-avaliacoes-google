@@ -338,6 +338,8 @@ export async function listGoogleReviews(token, location, pendingOnly = true) {
         locationName,
         businessName: location.title,
         reviewer: review.reviewer?.displayName || "Cliente do Google",
+        reviewerPhotoUrl: review.reviewer?.profilePhotoUrl || null,
+        reviewerIsAnonymous: Boolean(review.reviewer?.isAnonymous),
         starRating: review.starRating || null,
         comment: review.comment || "",
         createTime: review.createTime || null,

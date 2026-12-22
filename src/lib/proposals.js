@@ -185,7 +185,8 @@ function sanitizeTestimonial(item = {}) {
     name: cleanProposalText(item.name, 160),
     rating: cleanInteger(item.rating, 1, 5, 5),
     text: cleanProposalText(item.text, 3000),
-    date: cleanProposalText(item.date, 40)
+    date: cleanProposalText(item.date, 40),
+    photoUrl: cleanUrl(item.photoUrl)
   };
 }
 
@@ -603,7 +604,8 @@ export async function getRsaGoogleTestimonials() {
         name: cleanProposalText(review.reviewer, 160),
         rating: STAR_VALUES[review.starRating] || 5,
         text: cleanGoogleReviewText(review.comment),
-        date: cleanProposalText(review.createTime, 40)
+        date: cleanProposalText(review.createTime, 40),
+        photoUrl: cleanUrl(review.reviewerPhotoUrl)
       }))
       .filter(item => item.name && item.text)
   };

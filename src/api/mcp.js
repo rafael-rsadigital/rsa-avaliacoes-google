@@ -60,7 +60,7 @@ const TOOLS = [
   },
   {
     name: "list_unanswered_reviews",
-    description: "Consulta avaliações sem resposta em todas as contas Google conectadas ou em uma conta específica. Retorna accountKey junto de cada avaliação; preserve esse identificador ao solicitar a publicação das respostas.",
+    description: "Consulta avaliações sem resposta em todas as contas Google conectadas ou em uma conta específica. Retorna accountKey junto de cada avaliação; preserve esse identificador ao solicitar a publicação das respostas. Cada avaliação traz reviewer (nome), reviewerPhotoUrl (foto de quem avaliou, quando houver) e reviewerIsAnonymous.",
     inputSchema: {
       type: "object",
       properties: {

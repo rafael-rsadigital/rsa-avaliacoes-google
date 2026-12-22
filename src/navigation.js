@@ -140,7 +140,9 @@
       const pendingList = document.getElementById("navPendingList");
       if (pendingSummary) pendingSummary.textContent = data.pendingCount + " avaliação(ões) sem resposta em " + data.locationsCount + " ficha(s). Mais recentes:";
       if (pendingList) pendingList.innerHTML = (data.pendingRecent || []).slice(0, 8).map(r =>
-        '<p style="margin:8px 0"><strong>' + (r.businessName || "") + '</strong> · ' + (stars[r.starRating] || "") + '★ · ' + fmt(r.createTime) + '<br><span>' + (r.reviewer || "") + '</span></p>').join("") || "<p>Nenhuma pendência.</p>";
+        '<p style="margin:8px 0"><strong>' + (r.businessName || "") + '</strong> · ' + (stars[r.starRating] || "") + '★ · ' + fmt(r.createTime) + '<br>' +
+        (r.reviewerPhotoUrl ? '<img src="' + r.reviewerPhotoUrl + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" style="width:22px;height:22px;border-radius:50%;object-fit:cover;vertical-align:-6px;margin-right:6px">' : '') +
+        '<span>' + (r.reviewer || "") + '</span></p>').join("") || "<p>Nenhuma pendência.</p>";
       const scheduledSummary = document.getElementById("navScheduledSummary");
       const scheduledList = document.getElementById("navScheduledList");
       if (scheduledSummary) scheduledSummary.textContent = (data.scheduled || []).length + " postagem(ns) agendada(s). Próximas:";
