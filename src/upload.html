@@ -82,7 +82,7 @@ button.send:disabled{background:#cbd5e1;cursor:not-allowed}
 <script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
 <script>
 let token = new URLSearchParams(location.search).get("token") || "";
-const slug = new URLSearchParams(location.search).get("slug") || "";
+const slug = new URLSearchParams(location.search).get("slug") || (location.pathname.match(/^\/f\/([a-z0-9-]+)/i) || [])[1] || "";
 const $ = id => document.getElementById(id);
 let items = [];
 try {
