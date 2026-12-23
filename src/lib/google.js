@@ -53,6 +53,10 @@ export function verifyState(state) {
   return payload;
 }
 
+export function photoLinkCode(folder) {
+  return createHmac("sha256", required("OAUTH_STATE_SECRET")).update("photo-link:" + folder).digest("base64url").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 6);
+}
+
 export function safeEqual(a, b) {
   const left = Buffer.from(String(a || "").trim());
   const right = Buffer.from(String(b || "").trim());

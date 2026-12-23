@@ -25,7 +25,7 @@ a{color:#f0cf78}
 <div class="card">
 <label>Empresa<br><select id="locationSelect"><option value="">Carregando empresas...</option></select></label>
 <p>
-<button class="primary" id="linkBtn">Gerar link de upload para o cliente</button>
+<button class="primary" id="linkBtn">Copiar link fixo do cliente</button>
 <button id="refreshBtn">Atualizar fotos</button>
 </p>
 <p id="linkBox"></p>
@@ -56,6 +56,7 @@ async function loadLocations() {
   locations = data.locations || [];
   $("locationSelect").innerHTML = locations.map((loc, i) => '<option value="' + i + '">' + (loc.title || loc.name) + "</option>").join("");
   await loadPhotos();
+  showLink();
 }
 async function loadPhotos() {
   const loc = selectedLocation(); if (!loc) return;
@@ -83,14 +84,23 @@ async function loadPhotos() {
 function selectedPhotos() {
   return [...document.querySelectorAll("input[type=checkbox]:checked")].map(box => photos[Number(box.dataset.index)]);
 }
-$("locationSelect").addEventListener("change", loadPhotos);
+$("locationSelect").addEventListener("change", () => { loadPhotos(); showLink(); });
 $("refreshBtn").onclick = loadPhotos;
-$("linkBtn").onclick = async () => {
+let currentLink = "";
+async function showLink() {
   const loc = selectedLocation(); if (!loc) return;
-  const data = await api("/api/media", { action: "create-link", locationName: loc.name, accountKey: loc.accountKey, title: loc.title });
-  $("linkBox").innerHTML = 'Link para enviar ao cliente: <a target="_blank" rel="noopener"></a> <button id="copyBtn">Copiar</button>';
-  const a = $("linkBox").querySelector("a"); a.href = data.url; a.textContent = data.url;
-  $("copyBtn").onclick = () => navigator.clipboard.writeText(data.url);
+  try {
+    const data = await api("/api/media", { action: "create-link", locationName: loc.name, accountKey: loc.accountKey, title: loc.title });
+    currentLink = data.url;
+    $("linkBox").innerHTML = 'Link fixo desta ficha, sem expiração: <a target="_blank" rel="noopener"></a>';
+    const a = $("linkBox").querySelector("a"); a.href = data.url; a.textContent = data.url;
+  } catch (error) {
+    $("linkBox").textContent = error.message;
+  }
+}
+$("linkBtn").onclick = async () => {
+  if (!currentLink) await showLink();
+  if (currentLink) { await navigator.clipboard.writeText(currentLink); $("status").textContent = "Link copiado: " + currentLink; }
 };
 $("selectAllBtn").onclick = () => document.querySelectorAll("input[type=checkbox]").forEach(box => box.checked = true);
 $("deleteBtn").onclick = async () => {

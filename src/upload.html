@@ -81,7 +81,8 @@ button.send:disabled{background:#cbd5e1;cursor:not-allowed}
 <p class="credit">RSA Digital Consultoria</p>
 <script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
 <script>
-const token = new URLSearchParams(location.search).get("token") || "";
+let token = new URLSearchParams(location.search).get("token") || "";
+const slug = new URLSearchParams(location.search).get("slug") || "";
 const $ = id => document.getElementById(id);
 let items = [];
 try {
@@ -110,7 +111,7 @@ function render() {
     $("list").appendChild(row);
   });
   $("count").textContent = items.length ? items.length + " foto(s) selecionada(s)" : "Nenhuma foto selecionada";
-  $("send").disabled = !items.length;
+  $("send").disabled = !items.length || !token;
 }
 function addFiles(fileList) {
   const accepted = [...fileList].filter(f => (f.type.startsWith("image/") || /\.hei[cf]$/i.test(f.name)) && f.size <= 15 * 1024 * 1024);
@@ -165,7 +166,18 @@ $("again").onclick = () => {
   $("progressBar").style.width = "0";
   $("status").textContent = "";
 };
-if (!token) $("status").innerHTML = '<span class="err">Link inválido. Peça um novo link de envio.</span>';
+if (slug && !token) {
+  fetch("/api/media", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "resolve-link", slug }) })
+    .then(r => r.json().then(data => { if (!r.ok) throw new Error(data.message || "Link inválido."); return data; }))
+    .then(data => {
+      token = data.token || "";
+      if (data.title) { $("businessName").textContent = data.title; document.title = "Envio de fotos — " + data.title; }
+      render();
+    })
+    .catch(error => { $("status").innerHTML = '<span class="err">' + error.message + "</span>"; });
+} else if (!token) {
+  $("status").innerHTML = '<span class="err">Link inválido. Peça um novo link de envio.</span>';
+}
 render();
 </script>
 </body>

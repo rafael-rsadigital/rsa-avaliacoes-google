@@ -92,3 +92,21 @@ export async function cleanupOldPhotos(prefix) {
   if (old.length) await deletePhotos(old.map((photo) => photo.path));
   return old.length;
 }
+
+export async function savePhotoLink(slug, data) {
+  await ensurePhotoBucket();
+  return storageRequest("object/" + BUCKET + "/_links/" + slug + ".json", {
+    method: "POST",
+    headers: { "x-upsert": "true" },
+    body: JSON.stringify(data)
+  });
+}
+
+export async function readPhotoLink(slug) {
+  await ensurePhotoBucket();
+  try {
+    return await storageRequest("object/" + BUCKET + "/_links/" + slug + ".json", { method: "GET" });
+  } catch {
+    return null;
+  }
+}

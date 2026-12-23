@@ -1,6 +1,6 @@
-import { getGoogleAccessToken, safeEqual, hasValidSession, signState, verifyState } from "../lib/google.js";
+import { getGoogleAccessToken, safeEqual, hasValidSession, signState, verifyState, photoLinkCode } from "../lib/google.js";
 import { BANNER_JPEG_BASE64 } from "../lib/banner.js";
-import { cleanupOldPhotos, createSignedUpload, deletePhotos, listPhotos, publicPhotoUrl, slugifyFileName } from "../lib/photos.js";
+import { cleanupOldPhotos, createSignedUpload, deletePhotos, listPhotos, publicPhotoUrl, slugifyFileName, savePhotoLink, readPhotoLink } from "../lib/photos.js";
 import { resolveGoogleLocationName } from "../lib/resolve-google-location.js";
 
 const CATEGORIES = new Set(["ADDITIONAL","EXTERIOR","INTERIOR","PRODUCT","AT_WORK","FOOD_AND_DRINK","MENU","COMMON_AREA","ROOMS","TEAMS"]);
@@ -31,12 +31,22 @@ async function photosHandler(req, res) {
   const action = req.body?.action;
   try {
     if (action === "create-link") {
-      if (!hasValidSession(req)) return res.status(401).json({ message: "Entre na Central para gerar o link." });
-      const { locationName, accountKey, title } = req.body || {};
+      if (!hasValidSession(req)) return res.status(401).json({ message: "Entre na Central para ver o link." });
+      const { locationName, title } = req.body || {};
       const folder = locationFolder(locationName);
-      const token = signState({ scope: "photo-upload", folder, title: title || "", exp: Date.now() + 90 * 24 * 60 * 60 * 1000 });
+      const slug = slugifyFileName(title, "empresa").slice(0, 40).replace(/-+$/, "") + "-" + photoLinkCode(folder);
+      await savePhotoLink(slug, { folder, title: title || "", locationName, updatedAt: new Date().toISOString() });
       const origin = "https://" + req.headers.host;
-      return res.status(200).json({ url: origin + "/upload.html?token=" + encodeURIComponent(token) });
+      return res.status(200).json({ url: origin + "/f/" + slug, slug });
+    }
+
+    if (action === "resolve-link") {
+      const slug = String(req.body?.slug || "").toLowerCase();
+      if (!/^[a-z0-9][a-z0-9-]{2,60}$/.test(slug)) throw new Error("Link de envio inválido.");
+      const link = await readPhotoLink(slug);
+      if (!link?.folder) throw new Error("Link de envio não encontrado. Peça o link novamente.");
+      const token = signState({ scope: "photo-upload", folder: link.folder, title: link.title || "", exp: Date.now() + 24 * 60 * 60 * 1000 });
+      return res.status(200).json({ title: link.title || "", token });
     }
 
     if (action === "sign-upload") {
