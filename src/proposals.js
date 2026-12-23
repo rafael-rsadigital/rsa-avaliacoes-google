@@ -487,7 +487,10 @@
             field("Nome", competitor.name, value => { competitor.name = value; }),
             field("Nota no Google", competitor.rating || "", value => { competitor.rating = value; }, { type: "number", min: 0, max: 5, step: "0.1", number: true }),
             field("Número de avaliações", competitor.reviewCount || "", value => { competitor.reviewCount = value; }, { type: "number", min: 0, number: true }),
-            field("O que ele faz bem", competitor.note, value => { competitor.note = value; }, { textarea: true, wide: true })
+            field("O que ele faz bem", competitor.note, value => { competitor.note = value; }, { textarea: true, wide: true }),
+            field("Fotos na galeria (quantidade)", competitor.photoCount || "", value => { competitor.photoCount = value; competitor.hasPhotos = value > 0; }, { type: "number", min: 0, number: true }),
+            field("Tem botão de WhatsApp? (1 = sim, 0 = não)", competitor.hasWhatsapp ? 1 : 0, value => { competitor.hasWhatsapp = value > 0; }, { type: "number", min: 0, max: 1, number: true }),
+            field("Tem site próprio? (1 = sim, 0 = não)", competitor.hasWebsite ? 1 : 0, value => { competitor.hasWebsite = value > 0; }, { type: "number", min: 0, max: 1, number: true })
           );
           grid.append(imageField(
             "Print do perfil do concorrente",

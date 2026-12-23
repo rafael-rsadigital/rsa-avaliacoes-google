@@ -176,6 +176,10 @@ function sanitizeCompetitor(item = {}) {
     rating: cleanNumber(item.rating, 0, 5, 0),
     reviewCount: cleanInteger(item.reviewCount, 0, 1000000, 0),
     note: cleanProposalText(item.note, 1200),
+    hasPhotos: item.hasPhotos === undefined ? undefined : Boolean(item.hasPhotos),
+    photoCount: cleanInteger(item.photoCount, 0, 1000000, 0),
+    hasWhatsapp: item.hasWhatsapp === undefined ? undefined : Boolean(item.hasWhatsapp),
+    hasWebsite: item.hasWebsite === undefined ? undefined : Boolean(item.hasWebsite),
     imageUrl: cleanUrl(item.imageUrl)
   };
 }
@@ -185,8 +189,7 @@ function sanitizeTestimonial(item = {}) {
     name: cleanProposalText(item.name, 160),
     rating: cleanInteger(item.rating, 1, 5, 5),
     text: cleanProposalText(item.text, 3000),
-    date: cleanProposalText(item.date, 40),
-    photoUrl: cleanUrl(item.photoUrl)
+    date: cleanProposalText(item.date, 40)
   };
 }
 
@@ -604,8 +607,7 @@ export async function getRsaGoogleTestimonials() {
         name: cleanProposalText(review.reviewer, 160),
         rating: STAR_VALUES[review.starRating] || 5,
         text: cleanGoogleReviewText(review.comment),
-        date: cleanProposalText(review.createTime, 40),
-        photoUrl: cleanUrl(review.reviewerPhotoUrl)
+        date: cleanProposalText(review.createTime, 40)
       }))
       .filter(item => item.name && item.text)
   };

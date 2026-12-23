@@ -163,3 +163,33 @@ body{margin:0;overflow-x:clip;background:linear-gradient(180deg,#dfe8f2 0,#eef2f
 .proposal-section,.proposal-carousel,.proposal-carousel-track{max-width:100%}
 .proposal-carousel-track{width:100%}
 img,video{max-width:100%}
+
+/* Estrutura enxuta por tópicos (2026-12-22) */
+.proposal-doc{gap:0;background:#fff;border:1px solid #dbe3ec;border-radius:22px;overflow:hidden;box-shadow:0 10px 30px rgba(23,38,58,.06)}
+.proposal-hero{border-radius:0;box-shadow:none}
+.proposal-section{background:transparent;border:0;border-top:1px solid #e6edf4;border-radius:0;box-shadow:none;padding:38px 46px}
+.proposal-section:first-of-type{border-top:0}
+.proposal-list{grid-template-columns:1fr;gap:2px}
+.proposal-list li{background:transparent;border:0;border-radius:8px;padding:7px 10px}
+.proposal-list li.is-warn{background:#fff8e6;color:#5f4a08}
+.proposal-list li.is-warn::before{content:"!";color:#b98212}
+.proposal-list li.is-alert{background:#fff1f2;color:#7f1d2d}
+.proposal-list li.is-alert::before{content:"✕";color:#c62828}
+.proposal-topic.is-warn{color:#b98212!important}
+.proposal-plan .proposal-list li{padding:6px 4px;background:transparent}
+.proposal-faq{grid-template-columns:1fr;gap:0}
+.proposal-faq article{border:0;border-top:1px solid #e6edf4;border-radius:0;background:transparent;padding:16px 2px}
+.proposal-faq article:first-child{border-top:0}
+.proposal-timeline{list-style:none;margin:14px 0 0;padding:0;position:relative;max-width:860px}
+.proposal-timeline::before{content:"";position:absolute;left:15px;top:10px;bottom:10px;width:2px;background:#dbe3ec}
+.proposal-timeline li{position:relative;display:flex;gap:16px;align-items:flex-start;padding:10px 0;line-height:1.55;color:#2c3d53}
+.proposal-timeline-step{flex:0 0 auto;width:32px;height:32px;border-radius:50%;background:#17263a;color:#e3b64d;font:800 14px Manrope,Arial,sans-serif;display:flex;align-items:center;justify-content:center;position:relative;z-index:1}
+.proposal-checks{list-style:none;margin:14px 0 0;padding:12px 0 0;border-top:1px solid #e6edf4;display:grid;gap:6px;font-size:14.5px}
+.proposal-checks .is-ok{color:#14532d;font-weight:600}
+.proposal-checks .is-missing{color:#9db0c4}
+.proposal-signature{padding:26px 46px 0;text-align:left}
+.proposal-footer{padding:8px 46px 34px}
+@media(max-width:760px){.proposal-section{padding:28px 20px}.proposal-signature{padding:22px 20px 0}.proposal-footer{padding:8px 20px 28px}}
+.proposal-signature{color:#5d6d80;margin-top:0;border-top:1px solid #e6edf4}
+.proposal-signature strong{color:#17263a}
+.proposal-footer{text-align:left}

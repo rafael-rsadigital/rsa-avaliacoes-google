@@ -8,21 +8,39 @@
   }
 
   function paragraphs(container, text) {
+    let tone = "";
     String(text || "").split(/\n{2,}/).map(part => part.trim()).filter(Boolean)
       .forEach(part => {
         if (part.startsWith("## ")) {
-          container.append(el("h3", "proposal-topic", part.slice(3).trim()));
+          const topic = part.slice(3).trim();
+          tone = /falta|problema|alerta|atenção|hoje/i.test(topic) ? "is-warn" : "";
+          container.append(el("h3", "proposal-topic" + (tone ? " " + tone : ""), topic));
           return;
         }
         const partLines = part.split("\n").map(line => line.trim()).filter(Boolean);
         if (partLines.length && partLines.every(line => line.startsWith("- "))) {
           const list = el("ul", "proposal-list is-compact");
-          partLines.forEach(line => list.append(el("li", "", line.slice(2).trim())));
+          partLines.forEach(line => {
+            const itemText = line.slice(2).trim();
+            let itemTone = tone;
+            if (/não está|não encontra|não tem|não há|sem site|sem link|sem avalia/i.test(itemText)) itemTone = "is-alert";
+            else if (tone && /depende|não|sem /i.test(itemText)) itemTone = "is-warn";
+            list.append(el("li", itemTone, itemText));
+          });
           container.append(list);
           return;
         }
         container.append(el("p", "", part));
       });
+  }
+
+  function parsePrice(value) {
+    const match = String(value || "").replace(/\./g, "").match(/(\d+(?:,\d{1,2})?)/);
+    return match ? Number(match[1].replace(",", ".")) : 0;
+  }
+
+  function formatBRL(value) {
+    return value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   }
 
   function lines(text) {
@@ -83,7 +101,9 @@
     }
     heroCopy.append(el("p", "proposal-hero-subtitle",
       (content.contactName ? content.contactName + ", preparei" : "Preparei") +
-      " esta proposta a partir da análise do perfil de vocês no Google e da comparação com outros espaços do segmento."));
+      " esta proposta com base nas informações que vocês me passaram e no perfil de vocês no Instagram, comparando com outras empresas do segmento. " +
+      "Ela foi elaborada para ter uma entrega de performance acima da média. " +
+      "Caso as sugestões não estejam de acordo com os objetivos da empresa, solicite uma reavaliação."));
     const metaParts = [];
     if (proposal.createdAt) metaParts.push("Preparada em " + formatDate(proposal.createdAt));
     if (content.validUntil) metaParts.push("válida até " + formatDate(content.validUntil));
@@ -109,10 +129,17 @@
     if (content.insightText || content.opportunitiesText) {
       const insight = section(content.insightTitle || "O que eu vi no seu perfil do Google");
       paragraphs(insight, content.insightText);
-      const opportunities = bulletList(content.opportunitiesText);
-      if (opportunities) {
+      const opportunityItems = lines(content.opportunitiesText);
+      if (opportunityItems.length) {
         insight.append(el("h3", "proposal-topic", "O que eu faria primeiro"));
-        insight.append(opportunities);
+        const timeline = el("ol", "proposal-timeline");
+        opportunityItems.forEach((item, index) => {
+          const step = el("li");
+          step.append(el("span", "proposal-timeline-step", String(index + 1)));
+          step.append(el("span", "", item));
+          timeline.append(step);
+        });
+        insight.append(timeline);
       }
       doc.append(insight);
     }
@@ -125,7 +152,7 @@
 
     if ((content.competitors || []).length) {
       const competitors = section("Seus concorrentes já estão se mexendo");
-      competitors.append(el("p", "", "Estes são alguns espaços com os quais vocês disputam o mesmo casal. A comparação ajuda a enxergar onde o Ilha de Cocagne está hoje e o que pode melhorar."));
+      competitors.append(el("p", "", "Estes são alguns concorrentes diretos no Google. A comparação ajuda a enxergar onde a " + (content.companyName || "empresa") + " está hoje e o que pode melhorar."));
       const cards = el("div", "proposal-cards");
       content.competitors.forEach(competitor => {
         const card = el("article", "proposal-card");
@@ -145,6 +172,20 @@
           card.append(el("div", "proposal-rating", [rating, reviews].filter(Boolean).join(" · ")));
         }
         if (competitor.note) paragraphs(card, competitor.note);
+        const noteText = String(competitor.note || "");
+        const checks = [
+          ["Fotos na galeria" + (competitor.photoCount ? " (" + competitor.photoCount + ")" : ""),
+            competitor.hasPhotos !== undefined ? competitor.hasPhotos : /foto/i.test(noteText)],
+          ["Botão de WhatsApp",
+            competitor.hasWhatsapp !== undefined ? competitor.hasWhatsapp : /whatsapp/i.test(noteText)],
+          ["Site próprio",
+            competitor.hasWebsite !== undefined ? competitor.hasWebsite : /site próprio|site cadastrado/i.test(noteText)]
+        ];
+        const checkList = el("ul", "proposal-checks");
+        checks.forEach(([label, ok]) => {
+          checkList.append(el("li", ok ? "is-ok" : "is-missing", (ok ? "✓ " : "— ") + label));
+        });
+        card.append(checkList);
         cards.append(card);
       });
       competitors.append(cards);
@@ -294,9 +335,29 @@
     const planButtons = [];
 
     function paymentChoicesFor(plan) {
+      const total = parsePrice(plan.price);
       const defined = lines(content.paymentOptionsText);
-      if (plan.recommended && defined.length) {
-        return defined.map(option => option.replace(/\s*\|\s*/, " — "));
+      if (total && defined.length) {
+        return defined.map(option => {
+          const text = option.replace(/\s*\|\s*/g, " ").toLowerCase();
+          const percent = Number((text.match(/(\d+(?:,\d+)?)\s*%/) || [])[1]?.replace(",", ".") || 0);
+          const installments = Number((text.match(/(\d+)\s*x/) || [])[1] || 0);
+          if (/pix/.test(text) && /desconto/.test(text)) {
+            return "Pix à vista — " + formatBRL(total * (1 - percent / 100)) +
+              (percent ? " (" + percent.toLocaleString("pt-BR") + "% de desconto)" : "");
+          }
+          if (installments > 1 && /sem juros/.test(text)) {
+            return installments + "x de " + formatBRL(total / installments) +
+              (/boleto/.test(text) ? " no boleto, sem juros" : " sem juros");
+          }
+          if (installments > 1 && percent) {
+            const adjusted = total * (1 + percent / 100);
+            return installments + "x de " + formatBRL(adjusted / installments) +
+              (/cartão/.test(text) ? " no cartão" : /boleto/.test(text) ? " no boleto" : "") +
+              " (total de " + formatBRL(adjusted) + ")";
+          }
+          return option.replace(/\s*\|\s*/, " — ");
+        });
       }
       const choices = [];
       if (plan.price) choices.push("Pix à vista — " + plan.price + (plan.period && plan.period.includes("domínio") ? " + domínio" : ""));
@@ -350,9 +411,9 @@
 
     if ((content.plans || []).length) {
       const plans = section("Planos e investimento");
-      plans.append(el("p", "", "Separei três caminhos possíveis. Se ficar alguma dúvida entre eles, eu explico com calma no WhatsApp."));
-      const cards = el("div", "proposal-cards" + (content.plans.length >= 3 ? " is-three" : ""));
-      content.plans.forEach(plan => {
+      plans.append(el("p", "", "Separei os caminhos possíveis, do mais completo ao mais enxuto. Se ficar alguma dúvida entre eles, eu explico com calma no WhatsApp."));
+      const cards = el("div", "proposal-cards" + (content.plans.length === 3 ? " is-three" : ""));
+      [...content.plans].sort((a, b) => parsePrice(b.price) - parsePrice(a.price)).forEach(plan => {
         const card = el("article", "proposal-card proposal-plan" + (plan.recommended ? " is-recommended" : ""));
         if (plan.recommended) card.append(el("span", "proposal-plan-badge", "Recomendado"));
         card.append(el("h3", "", plan.name));
@@ -421,22 +482,13 @@
       doc.append(faq);
     }
 
-    const closing = section(content.closingTitle || "Vamos dar o próximo passo?");
-    closing.classList.add("proposal-closing");
-    paragraphs(closing, content.closingText);
-    if (content.validUntil) {
-      closing.append(el("p", "", "Esta proposta é válida até " + formatDate(content.validUntil) + "."));
-    }
-    const closingButton = whatsappButton(content, "Quero conversar sobre a proposta");
-    if (closingButton) closing.append(closingButton);
     const signature = el("div", "proposal-signature");
     signature.append(
       el("strong", "", "Rafael Assis"),
-      document.createTextNode("RSA Digital Consultoria")
+      document.createTextNode("RSA Digital Consultoria" +
+        (content.validUntil ? " · proposta válida até " + formatDate(content.validUntil) : ""))
     );
-    closing.append(signature);
-    doc.append(closing);
-
+    doc.append(signature);
     doc.append(el("footer", "proposal-footer",
       "Proposta preparada pela RSA Digital Consultoria para " + (content.companyName || "a sua empresa") + "."));
     box.append(doc);
