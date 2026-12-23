@@ -1,4 +1,5 @@
 const BUCKET = "fotos-clientes";
+const LINK_BUCKET = "links-fotos";
 
 function supabaseBase() {
   return String(process.env.SUPABASE_URL || "").replace(/\/$/, "");
@@ -93,9 +94,23 @@ export async function cleanupOldPhotos(prefix) {
   return old.length;
 }
 
+let linkBucketReady = false;
+async function ensureLinkBucket() {
+  if (linkBucketReady) return;
+  try {
+    await storageRequest("bucket/" + LINK_BUCKET, { method: "GET" });
+  } catch {
+    await storageRequest("bucket", {
+      method: "POST",
+      body: JSON.stringify({ id: LINK_BUCKET, name: LINK_BUCKET, public: false, allowed_mime_types: ["application/json"] })
+    });
+  }
+  linkBucketReady = true;
+}
+
 export async function savePhotoLink(slug, data) {
-  await ensurePhotoBucket();
-  return storageRequest("object/" + BUCKET + "/_links/" + slug + ".json", {
+  await ensureLinkBucket();
+  return storageRequest("object/" + LINK_BUCKET + "/" + slug + ".json", {
     method: "POST",
     headers: { "x-upsert": "true" },
     body: JSON.stringify(data)
@@ -103,9 +118,9 @@ export async function savePhotoLink(slug, data) {
 }
 
 export async function readPhotoLink(slug) {
-  await ensurePhotoBucket();
+  await ensureLinkBucket();
   try {
-    return await storageRequest("object/" + BUCKET + "/_links/" + slug + ".json", { method: "GET" });
+    return await storageRequest("object/" + LINK_BUCKET + "/" + slug + ".json", { method: "GET" });
   } catch {
     return null;
   }
