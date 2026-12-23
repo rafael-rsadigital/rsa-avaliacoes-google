@@ -182,7 +182,9 @@
             competitor.hasWebsite !== undefined ? competitor.hasWebsite : /site próprio|site cadastrado/i.test(noteText)]
         ];
         const checkList = el("ul", "proposal-checks");
-        checks.forEach(([label, ok]) => {
+        checks.filter(([, ok], index) => ok ||
+          [competitor.hasPhotos, competitor.hasWhatsapp, competitor.hasWebsite][index] !== undefined)
+        .forEach(([label, ok]) => {
           checkList.append(el("li", ok ? "is-ok" : "is-missing", (ok ? "✓ " : "— ") + label));
         });
         card.append(checkList);
