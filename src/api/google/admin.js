@@ -347,7 +347,7 @@ export default async function handler(req, res) {
     const message = String(body.action || "").startsWith("proposal-")
       ? "Entre na Central para acessar as propostas."
       : sessionActions.has(body.action)
-        ? "Entre na Central para gerar o relatório."
+        ? "Entre na Central para continuar."
         : "Chave de configuração inválida.";
     return res.status(401).json({ message });
   }
