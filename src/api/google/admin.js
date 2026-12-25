@@ -203,6 +203,41 @@ async function categories(body) {
   };
 }
 
+
+async function searchGoogleLocations(body) {
+  const query = clean(body.query, 200);
+  if (query.length < 3) return { status: 400, data: { message: "Informe o nome da empresa e a cidade para buscar a ficha." } };
+  let accountKey = clean(body.accountKey, 100);
+  if (!accountKey) {
+    const accounts = await listGoogleOAuthAccounts();
+    accountKey = accounts.find(account => account.id !== "primary")?.id || accounts[0]?.id || "";
+  }
+  if (!accountKey) return { status: 400, data: { message: "Nenhuma conta Google conectada para fazer a busca." } };
+  const token = await getGoogleAccessToken(accountKey);
+  const response = await fetch(BUSINESS_INFO_API + "/googleLocations:search", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: JSON.stringify({ query, pageSize: 10 }),
+    cache: "no-store"
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) return { status: response.status, data: { message: data.error?.message || "O Google não conseguiu buscar a ficha agora." } };
+  const results = (data.googleLocations || []).map(item => {
+    const location = item.location || {};
+    const address = location.storefrontAddress || {};
+    return {
+      name: item.name || "",
+      title: location.title || "",
+      address: [...(address.addressLines || []), address.locality, address.administrativeArea, address.postalCode].filter(Boolean).join(", "),
+      phone: location.phoneNumbers?.primaryPhone || "",
+      website: location.websiteUri || "",
+      category: location.categories?.primaryCategory?.displayName || "",
+      requestAdminRightsUri: item.requestAdminRightsUri || ""
+    };
+  });
+  return { status: 200, data: { results } };
+}
+
 async function createLocation(body) {
   const accountKey = clean(body.accountKey, 100);
   const parent = clean(body.parentAccountName, 150);
@@ -305,7 +340,7 @@ export default async function handler(req, res) {
     "proposal-list", "proposal-get", "proposal-save", "proposal-duplicate",
     "proposal-delete", "proposal-link", "proposal-revoke",
     "proposal-templates-get", "proposal-templates-save",
-    "proposal-upload-sign", "proposal-google-testimonials"
+    "proposal-upload-sign", "proposal-google-testimonials", "claim-search"
   ]);
   const publicActions = new Set(["performance-report-public", "proposal-public"]);
   if (!publicActions.has(body.action) && !hasAdminKey && !(sessionActions.has(body.action) && hasValidSession(req))) {
@@ -382,6 +417,9 @@ export default async function handler(req, res) {
         break;
       case "categories":
         result = await categories(body);
+        break;
+      case "claim-search":
+        result = await searchGoogleLocations(body);
         break;
       case "create-location":
         result = await createLocation(body);

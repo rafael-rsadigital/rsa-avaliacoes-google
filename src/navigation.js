@@ -28,6 +28,7 @@
       <button class="app-nav-link" type="button" data-view="proposals"><span class="app-nav-icon">▤</span>Propostas</button>
       <button class="app-nav-link" type="button" data-view="audit"><span class="app-nav-icon">✓</span>Auditoria e SEO</button>
       <div class="app-nav-label">Configuração</div>
+      <button class="app-nav-link" type="button" data-view="claim"><span class="app-nav-icon">⚑</span>Reivindicar acesso</button>
       <button class="app-nav-link" type="button" data-view="create"><span class="app-nav-icon">＋</span>Criar empresa</button>
       <button class="app-nav-link" type="button" data-view="accounts"><span class="app-nav-icon">⚙</span>Contas Google</button>
     </nav>
@@ -320,6 +321,140 @@
         message.textContent = error.message;
       }
     })();
+  }
+
+
+  function renderClaimAccess() {
+    placeholder.innerHTML = "";
+    const section = document.createElement("div");
+    section.className = "create-company-panel";
+    const heading = document.createElement("div");
+    heading.className = "companies-heading";
+    const copy = document.createElement("div");
+    const kicker = document.createElement("div");
+    kicker.className = "nav-placeholder-kicker";
+    kicker.textContent = "Ficha que já existe no Google";
+    const title = document.createElement("h2");
+    title.textContent = "Reivindicar acesso de gerenciamento";
+    const introDescription = document.createElement("p");
+    introDescription.textContent = "Busque a empresa pelo nome e cidade. Se a ficha já tiver dono, o Google devolve o link direto para solicitar o acesso, inclusive para empresa que só atende no endereço do cliente, sem endereço público.";
+    copy.append(kicker, title, introDescription);
+    heading.append(copy);
+    section.append(heading);
+
+    const warning = document.createElement("p");
+    warning.className = "create-company-warning";
+    warning.textContent = "Abra o link de solicitação logado na conta Google que deve receber o acesso. O pedido é preenchido na tela do Google e depende da aprovação do dono atual ou do prazo de espera.";
+    section.append(warning);
+
+    const form = document.createElement("div");
+    form.className = "create-company-form";
+    function field(labelText, placeholderText, required) {
+      const wrap = document.createElement("label");
+      wrap.className = "create-field";
+      const label = document.createElement("span");
+      label.textContent = labelText + (required ? " *" : "");
+      const input = document.createElement("input");
+      input.type = "text";
+      input.placeholder = placeholderText;
+      input.maxLength = 120;
+      wrap.append(label, input);
+      form.append(wrap);
+      return input;
+    }
+    const name = field("Nome da empresa", "Nome como aparece no Google", true);
+    const city = field("Cidade", "Ex.: Guarujá SP", true);
+    const phone = field("Telefone (opcional)", "Ajuda a encontrar a ficha certa", false);
+    section.append(form);
+
+    const actions = document.createElement("div");
+    actions.className = "create-actions";
+    const search = document.createElement("button");
+    search.type = "button";
+    search.className = "btn primary";
+    search.textContent = "Buscar ficha no Google";
+    actions.append(search);
+    section.append(actions);
+
+    const message = document.createElement("div");
+    message.className = "accounts-message";
+    message.setAttribute("aria-live", "polite");
+    section.append(message);
+    const list = document.createElement("div");
+    list.className = "companies-list";
+    section.append(list);
+    placeholder.append(section);
+
+    async function run() {
+      const query = [name.value.trim(), city.value.trim(), phone.value.trim()].filter(Boolean).join(" ");
+      if (!name.value.trim() || !city.value.trim()) {
+        message.className = "accounts-message is-error";
+        message.textContent = "Informe o nome da empresa e a cidade.";
+        return;
+      }
+      search.disabled = true;
+      search.textContent = "Buscando…";
+      message.className = "accounts-message";
+      message.textContent = "Consultando as fichas no Google…";
+      list.innerHTML = "";
+      try {
+        const response = await fetch("/api/google/admin", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "claim-search", query })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.message || "Não foi possível buscar a ficha.");
+        const results = data.results || [];
+        if (!results.length) {
+          message.className = "accounts-message is-error";
+          message.textContent = "Nenhuma ficha encontrada com esses dados. Confira o nome e a cidade ou crie a empresa do zero.";
+          return;
+        }
+        message.className = "accounts-message is-success";
+        message.textContent = results.length + (results.length === 1 ? " ficha encontrada." : " fichas encontradas, da mais provável para a menos provável.");
+        results.forEach(item => {
+          const card = document.createElement("article");
+          card.className = "company-card";
+          const info = document.createElement("div");
+          info.className = "company-info";
+          const headingEl = document.createElement("h3");
+          headingEl.textContent = item.title || "Empresa sem nome";
+          const meta = document.createElement("p");
+          meta.textContent = [item.category, item.address, item.phone, item.website].filter(Boolean).join(" · ") || "Sem endereço público, empresa de área de atendimento.";
+          info.append(headingEl, meta);
+          card.append(info);
+          if (item.requestAdminRightsUri) {
+            const link = document.createElement("a");
+            link.className = "btn primary";
+            link.href = item.requestAdminRightsUri;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            link.textContent = "Solicitar acesso";
+            card.append(link);
+          } else {
+            const note = document.createElement("span");
+            note.className = "account-status is-connected";
+            note.textContent = "Sem dono identificado";
+            const create = document.createElement("button");
+            create.type = "button";
+            create.className = "btn secondary";
+            create.textContent = "Criar esta empresa";
+            create.addEventListener("click", () => sidebar.querySelector('[data-view="create"]')?.click());
+            card.append(note, create);
+          }
+          list.append(card);
+        });
+      } catch (error) {
+        message.className = "accounts-message is-error";
+        message.textContent = error.message;
+      } finally {
+        search.disabled = false;
+        search.textContent = "Buscar ficha no Google";
+      }
+    }
+    search.addEventListener("click", run);
+    [name, city, phone].forEach(input => input.addEventListener("keydown", event => { if (event.key === "Enter") run(); }));
   }
 
   function renderCreateCompany() {
@@ -1291,7 +1426,7 @@
     if (refreshReviewsButton) refreshReviewsButton.classList.toggle("hidden", view !== "reviews");
     sidebar.querySelectorAll("[data-view]").forEach(button => button.classList.toggle("active", button.dataset.view === view));
     dashboard.classList.toggle("nav-section-hidden", view !== "overview");
-    const customViews = new Set(["companies", "accounts", "audit", "reports", "proposals", "create"]);
+    const customViews = new Set(["companies", "accounts", "audit", "reports", "proposals", "create", "claim"]);
     placeholder.classList.toggle("nav-section-hidden", !descriptions[view] && !customViews.has(view));
     if (descriptions[view]) {
       const item = descriptions[view];
@@ -1303,6 +1438,7 @@
     if (view === "reports") renderReports();
     if (view === "proposals") renderProposals();
     if (view === "create") renderCreateCompany();
+    if (view === "claim") renderClaimAccess();
     if (view === "reviews" || view === "publications") {
       if (reviewsSection) reviewsSection.classList.remove("nav-section-hidden");
       if (publicationsSection) publicationsSection.classList.remove("nav-section-hidden");
