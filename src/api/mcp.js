@@ -118,7 +118,7 @@ const TOOLS = [
   },
   {
     name: "create_local_post",
-    description: "PUBLICA ou agenda uma postagem no Perfil da Empresa de uma ficha. Só chame depois que o usuário aprovar explicitamente o texto, a foto e o botão. Para agendar, informe scheduledTime em ISO 8601 no futuro.",
+    description: "PUBLICA ou agenda uma postagem no Perfil da Empresa de uma ficha. Só chame depois que o usuário aprovar explicitamente o texto, a foto e o botão. Para agendar, informe scheduledTime em ISO 8601 no futuro. topicType OFFER cria postagem de promoção destacada e exige eventTitle, eventStartDate e cupom, link de resgate ou termos; oferta não aceita callToAction. EVENT exige eventTitle e eventStartDate.",
     inputSchema: {
       type: "object",
       properties: {
@@ -135,7 +135,14 @@ const TOOLS = [
           required: ["actionType"],
           additionalProperties: false
         },
-        scheduledTime: { type: "string", description: "Opcional: data e horário futuros em ISO 8601 para agendar a postagem." }
+        scheduledTime: { type: "string", description: "Opcional: data e horário futuros em ISO 8601 para agendar a postagem." },
+        topicType: { type: "string", enum: ["STANDARD", "EVENT", "OFFER"], description: "Opcional: tipo da postagem. Padrão STANDARD. OFFER é promoção destacada com validade." },
+        eventTitle: { type: "string", maxLength: 58, description: "Obrigatório em EVENT e OFFER: título com até 58 caracteres." },
+        eventStartDate: { type: "string", description: "Obrigatório em EVENT e OFFER: data de início AAAA-MM-DD." },
+        eventEndDate: { type: "string", description: "Opcional em EVENT e OFFER: data de término AAAA-MM-DD." },
+        offerCouponCode: { type: "string", maxLength: 58, description: "Opcional em OFFER: código do cupom." },
+        offerRedeemOnlineUrl: { type: "string", description: "Opcional em OFFER: link HTTPS de resgate da oferta." },
+        offerTermsConditions: { type: "string", description: "Opcional em OFFER: termos e condições da oferta." }
       },
       required: ["accountKey", "locationName", "summary"],
       additionalProperties: false
@@ -492,12 +499,22 @@ async function callTool(name, args) {
       summary,
       sourceUrl: args.sourceUrl || null,
       callToAction: args.callToAction || null,
-      scheduledTime: args.scheduledTime || null
+      scheduledTime: args.scheduledTime || null,
+      topicType: args.topicType || null,
+      eventTitle: args.eventTitle || null,
+      eventStartDate: args.eventStartDate || null,
+      eventEndDate: args.eventEndDate || null,
+      offerCouponCode: args.offerCouponCode || null,
+      offerRedeemOnlineUrl: args.offerRedeemOnlineUrl || null,
+      offerTermsConditions: args.offerTermsConditions || null
     });
     return toolResult({
       status: args.scheduledTime ? "scheduled" : "published",
       name: post.name || null,
       state: post.state || null,
+      topicType: post.topicType || null,
+      event: post.event || null,
+      offer: post.offer || null,
       searchUrl: post.searchUrl || null,
       scheduledTime: post.scheduledTime || null
     });

@@ -1,4 +1,4 @@
-import { getGoogleAccessToken, safeEqual, hasValidSession } from "../lib/google.js";
+import { getGoogleAccessToken, safeEqual, hasValidSession, buildGoogleLocalPost } from "../lib/google.js";
 import { resolveGoogleLocationName } from "../lib/resolve-google-location.js";
 
 const ACTIONS = new Set(["BOOK","ORDER","SHOP","LEARN_MORE","SIGN_UP","CALL"]);
@@ -27,7 +27,7 @@ export default async function handler(req, res) {
 
   const accountKey = req.body?.accountKey;
   const bearerToken = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-  const { locationName, sourceUrl, summary, callToAction, scheduledTime } = req.body || {};
+  const { locationName, sourceUrl, summary, callToAction, scheduledTime, topicType, eventTitle, eventStartDate, eventEndDate, offerCouponCode, offerRedeemOnlineUrl, offerTermsConditions } = req.body || {};
   const text = typeof summary === "string" ? summary.trim() : "";
 
   if (accountKey && !hasValidSession(req) && (!process.env.GOOGLE_CONNECT_SECRET || !safeEqual(req.body?.key, process.env.GOOGLE_CONNECT_SECRET))) return res.status(401).json({ message: "Chave administrativa inválida para esta conta Google." });
@@ -48,22 +48,35 @@ export default async function handler(req, res) {
     normalizedScheduledTime = parsedSchedule.toISOString();
   }
 
-  const post = {
-    languageCode: "pt-BR",
-    summary: text,
-    topicType: "STANDARD",
-    media: [{ mediaFormat: "PHOTO", sourceUrl }]
-  };
-  if (normalizedScheduledTime) post.scheduledTime = normalizedScheduledTime;
-
+  let normalizedCallToAction = null;
   if (callToAction) {
     if (!ACTIONS.has(callToAction.actionType)) return res.status(400).json({ message: "Tipo de botão inválido." });
     if (callToAction.actionType === "CALL") {
-      post.callToAction = { actionType: "CALL" };
+      normalizedCallToAction = { actionType: "CALL" };
     } else {
       if (!validHttpsUrl(callToAction.url || "")) return res.status(400).json({ message: "Informe um link HTTPS válido para o botão." });
-      post.callToAction = { actionType: callToAction.actionType, url: callToAction.url };
+      normalizedCallToAction = { actionType: callToAction.actionType, url: callToAction.url };
     }
+  }
+  if (offerRedeemOnlineUrl && !validHttpsUrl(offerRedeemOnlineUrl)) return res.status(400).json({ message: "Informe um link HTTPS válido para resgatar a oferta." });
+
+  let post;
+  try {
+    post = buildGoogleLocalPost({
+      summary: text,
+      sourceUrl,
+      callToAction: normalizedCallToAction,
+      scheduledTime: normalizedScheduledTime,
+      topicType,
+      eventTitle,
+      eventStartDate,
+      eventEndDate,
+      offerCouponCode,
+      offerRedeemOnlineUrl,
+      offerTermsConditions
+    });
+  } catch (error) {
+    return res.status(400).json({ message: error.message });
   }
 
   try {

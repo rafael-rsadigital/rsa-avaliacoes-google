@@ -392,15 +392,62 @@ export async function listGoogleMedia(token, locationName) {
   return media;
 }
 
-export async function createGoogleLocalPost(token, locationName, { summary, sourceUrl, callToAction, scheduledTime }) {
+function parsePostDate(value, label) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ""));
+  if (!match) throw new Error(label + " deve estar no formato AAAA-MM-DD.");
+  const date = { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) };
+  const check = new Date(Date.UTC(date.year, date.month - 1, date.day));
+  if (check.getUTCFullYear() !== date.year || check.getUTCMonth() !== date.month - 1 || check.getUTCDate() !== date.day) {
+    throw new Error(label + " não é uma data válida.");
+  }
+  return date;
+}
+
+export function buildGoogleLocalPost({ summary, sourceUrl, callToAction, scheduledTime, topicType, eventTitle, eventStartDate, eventEndDate, offerCouponCode, offerRedeemOnlineUrl, offerTermsConditions }) {
+  const type = topicType || "STANDARD";
+  if (!["STANDARD", "EVENT", "OFFER"].includes(type)) throw new Error("Tipo de postagem inválido. Use STANDARD, EVENT ou OFFER.");
   const post = {
     languageCode: "pt-BR",
     summary,
-    topicType: "STANDARD"
+    topicType: type
   };
   if (sourceUrl) post.media = [{ mediaFormat: "PHOTO", sourceUrl }];
-  if (callToAction) post.callToAction = callToAction;
   if (scheduledTime) post.scheduledTime = scheduledTime;
+  if (type === "STANDARD") {
+    if (callToAction) post.callToAction = callToAction;
+    return post;
+  }
+  const title = typeof eventTitle === "string" ? eventTitle.trim() : "";
+  if (!title || title.length > 58) throw new Error("Postagem de evento ou oferta precisa de título com até 58 caracteres.");
+  const startDate = parsePostDate(eventStartDate, "A data de início");
+  const schedule = { startDate, startTime: { hours: 0, minutes: 0 } };
+  if (eventEndDate) {
+    const endDate = parsePostDate(eventEndDate, "A data de término");
+    if (Date.UTC(endDate.year, endDate.month - 1, endDate.day) < Date.UTC(startDate.year, startDate.month - 1, startDate.day)) {
+      throw new Error("A data de término não pode ser anterior à data de início.");
+    }
+    schedule.endDate = endDate;
+    schedule.endTime = { hours: 23, minutes: 59 };
+  }
+  post.event = { title, schedule };
+  if (type === "EVENT") {
+    if (callToAction) post.callToAction = callToAction;
+    return post;
+  }
+  if (callToAction) throw new Error("Postagem de oferta não aceita botão comum. Use offerRedeemOnlineUrl como link de resgate.");
+  const offer = {};
+  if (offerCouponCode) offer.couponCode = String(offerCouponCode).trim();
+  if (offerRedeemOnlineUrl) offer.redeemOnlineUrl = String(offerRedeemOnlineUrl).trim();
+  if (offerTermsConditions) offer.termsConditions = String(offerTermsConditions).trim();
+  if (!offer.couponCode && !offer.redeemOnlineUrl && !offer.termsConditions) {
+    throw new Error("Postagem de oferta precisa de cupom, link de resgate ou termos.");
+  }
+  post.offer = offer;
+  return post;
+}
+
+export async function createGoogleLocalPost(token, locationName, options) {
+  const post = buildGoogleLocalPost(options);
   return googlePost(GOOGLE_API + "/" + locationName + "/localPosts", token, post);
 }
 
@@ -415,6 +462,10 @@ export async function listGoogleLocalPosts(token, locationName) {
     createTime: post.createTime || null,
     updateTime: post.updateTime || null,
     scheduledTime: post.scheduledTime || null,
+    topicType: post.topicType || null,
+    event: post.event || null,
+    offer: post.offer || null,
+    callToAction: post.callToAction || null,
     searchUrl: post.searchUrl || null,
     media: (post.media || []).map((m) => ({
       mediaFormat: m.mediaFormat || null,
