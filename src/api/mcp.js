@@ -12,7 +12,7 @@ import {
   publishGoogleReply,
   safeEqual
 } from "../lib/google.js";
-import { listPhotos } from "../lib/photos.js";
+import { listPhotos, listVideos } from "../lib/photos.js";
 import { resolveGoogleLocationName } from "../lib/resolve-google-location.js";
 import { buildPerformanceReport } from "../lib/report.js";
 import {
@@ -89,13 +89,14 @@ const TOOLS = [
   },
   {
     name: "upload_location_media",
-    description: "ENVIA uma foto para a galeria de uma ficha do Perfil da Empresa a partir de uma URL pública HTTPS, na categoria informada. Só chame depois que o usuário aprovar explicitamente a foto, a ficha e a categoria. Não é idempotente: chamar de novo com a mesma URL duplica a foto na galeria, então confira list_location_media antes de repetir após qualquer erro ou timeout.",
+    description: "ENVIA uma foto ou vídeo (mediaFormat VIDEO, até 30 segundos, no máximo 75 MB, ao menos 720p) para a galeria de uma ficha do Perfil da Empresa a partir de uma URL pública HTTPS, na categoria informada. Só chame depois que o usuário aprovar explicitamente a foto, a ficha e a categoria. Não é idempotente: chamar de novo com a mesma URL duplica a foto na galeria, então confira list_location_media antes de repetir após qualquer erro ou timeout.",
     inputSchema: {
       type: "object",
       properties: {
         accountKey: { type: "string", description: "Identificador retornado por list_google_accounts." },
         locationName: { type: "string", description: "Recurso completo da ficha retornado por list_locations." },
-        sourceUrl: { type: "string", description: "URL pública HTTPS da foto, acessível pelo Google no momento do envio." },
+        sourceUrl: { type: "string", description: "URL pública HTTPS da foto ou do vídeo, acessível pelo Google no momento do envio." },
+        mediaFormat: { type: "string", enum: ["PHOTO", "VIDEO"], default: "PHOTO", description: "PHOTO para foto, VIDEO para vídeo de até 30 segundos e no máximo 75 MB." },
         category: { type: "string", enum: MEDIA_CATEGORIES, default: "ADDITIONAL", description: "Categoria da foto na galeria. EXTERIOR para fachada e rua, INTERIOR para dentro da loja, ADDITIONAL para o restante." }
       },
       required: ["accountKey", "locationName", "sourceUrl"],
@@ -105,7 +106,7 @@ const TOOLS = [
   },
   {
     name: "list_client_photos",
-    description: "Lista as fotos enviadas pelo cliente pelo link de upload para uma ficha, ainda disponíveis no sistema (14 dias), com nome do arquivo e URL pública para usar em postagens.",
+    description: "Lista as fotos e vídeos (kind video, até 30 segundos e 75 MB) enviados pelo cliente pelo link de upload para uma ficha, ainda disponíveis no sistema (14 dias), com nome do arquivo e URL pública para usar em postagens.",
     inputSchema: {
       type: "object",
       properties: {
@@ -436,6 +437,8 @@ async function callTool(name, args) {
 
   if (name === "upload_location_media") {
     const category = args.category || "ADDITIONAL";
+    const mediaFormat = args.mediaFormat || "PHOTO";
+    if (!["PHOTO", "VIDEO"].includes(mediaFormat)) throw new Error("Formato de mídia inválido.");
     if (!/^accounts\/[^/]+\/locations\/[^/]+$/.test(args.locationName || "") && !/^locations\/[^/]+$/.test(args.locationName || "")) {
       throw new Error("Ficha Google inválida.");
     }
@@ -452,7 +455,7 @@ async function callTool(name, args) {
       method: "POST",
       headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
       body: JSON.stringify({
-        mediaFormat: "PHOTO",
+        mediaFormat,
         locationAssociation: { category },
         sourceUrl: args.sourceUrl
       }),
@@ -464,7 +467,7 @@ async function callTool(name, args) {
     }
     return toolResult({
       success: true,
-      message: "Foto enviada ao Perfil da Empresa.",
+      message: mediaFormat === "VIDEO" ? "Vídeo enviado ao Perfil da Empresa." : "Foto enviada ao Perfil da Empresa.",
       media: {
         name: data.name || null,
         mediaFormat: data.mediaFormat || null,
@@ -480,8 +483,10 @@ async function callTool(name, args) {
   if (name === "list_client_photos") {
     const folder = String(args.locationName || "").match(/locations\/([^/]+)$/)?.[1];
     if (!folder) throw new Error("Ficha inválida.");
-    const photos = await listPhotos(folder);
-    return toolResult({ count: photos.length, photos });
+    const photos = (await listPhotos(folder)).map((item) => ({ ...item, kind: "photo" }));
+    const videos = (await listVideos(folder).catch(() => [])).map((item) => ({ ...item, kind: "video" }));
+    const all = [...photos, ...videos].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    return toolResult({ count: all.length, photos: all });
   }
 
   if (name === "create_local_post") {

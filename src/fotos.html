@@ -13,20 +13,20 @@ button.primary{background:#d9a441;color:#17202b;border:0}
 select,input[type=text]{background:#0b1726;border:1px solid #354960;border-radius:9px;padding:11px;color:#eef3f8}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px}
 .photo{background:#0e1a2a;border:1px solid #263a52;border-radius:12px;padding:10px}
-.photo img{width:100%;height:150px;object-fit:cover;border-radius:8px}
+.photo img,.photo video{width:100%;height:150px;object-fit:cover;border-radius:8px;background:#000}
 .photo p{font-size:12px;overflow-wrap:anywhere;color:#c8d4e2}
 a{color:#f0cf78}
 </style>
 </head>
 <body>
 <div class="wrap">
-<h1>Fotos dos clientes</h1>
+<h1>Fotos e vídeos dos clientes</h1>
 <p><a href="/">Voltar para a Central</a></p>
 <div class="card">
 <label>Empresa<br><select id="locationSelect"><option value="">Carregando empresas...</option></select></label>
 <p>
 <button class="primary" id="linkBtn">Copiar link fixo do cliente</button>
-<button id="refreshBtn">Atualizar fotos</button>
+<button id="refreshBtn">Atualizar arquivos</button>
 </p>
 <p id="linkBox"></p>
 <p id="status"></p>
@@ -63,18 +63,27 @@ async function loadPhotos() {
   $("status").textContent = "Carregando fotos...";
   const data = await api("/api/media", { action: "list", locationName: loc.name });
   photos = data.photos || [];
-  $("status").textContent = photos.length + " foto(s) nesta ficha." + (data.removedExpired ? " " + data.removedExpired + " expirada(s) removida(s)." : "");
+  $("status").textContent = photos.length + " arquivo(s) nesta ficha." + (data.removedExpired ? " " + data.removedExpired + " expirada(s) removida(s)." : "");
   $("grid").innerHTML = "";
   photos.forEach((photo, index) => {
     const card = document.createElement("div"); card.className = "photo";
-    card.innerHTML = '<img alt=""><p><label><input type="checkbox" data-index="' + index + '"> Selecionar</label></p><p class="name"></p><p class="date"></p><p><a target="_blank" rel="noopener">Abrir link público</a> · <a download>Baixar</a></p><button>Excluir</button>';
-    card.querySelector("img").src = photo.url;
+    const isVideo = photo.kind === "video" || /\.(mp4|mov)$/i.test(photo.name);
+    card.innerHTML = (isVideo ? '<video controls preload="metadata"></video>' : '<img alt="">') + '<p><label><input type="checkbox" data-index="' + index + '"> Selecionar</label></p><p class="name"></p><p class="date"></p><p><a target="_blank" rel="noopener">Abrir link público</a> · <a download>Baixar</a></p><button class="gallery">Enviar para a galeria</button><button class="del">Excluir</button>';
+    card.querySelector(isVideo ? "video" : "img").src = photo.url;
     card.querySelector(".name").textContent = photo.name;
     card.querySelector(".date").textContent = new Date(photo.createdAt).toLocaleString("pt-BR");
     const links = card.querySelectorAll("a");
     links[0].href = photo.url; links[1].href = photo.url;
-    card.querySelector("button").onclick = async () => {
-      if (!confirm("Excluir esta foto?")) return;
+    card.querySelector(".gallery").onclick = async () => {
+      if (!confirm("Enviar este arquivo para a galeria da ficha no Google?")) return;
+      try {
+        const loc = selectedLocation();
+        const data = await api("/api/media", { accountKey: loc.accountKey, locationName: loc.name, sourceUrl: photo.url, mediaFormat: isVideo ? "VIDEO" : "PHOTO", category: "ADDITIONAL" });
+        $("status").textContent = data.message || "Enviado para a galeria.";
+      } catch (error) { $("status").textContent = error.message; }
+    };
+    card.querySelector(".del").onclick = async () => {
+      if (!confirm("Excluir este arquivo?")) return;
       await api("/api/media", { action: "delete", paths: [photo.path] });
       await loadPhotos();
     };

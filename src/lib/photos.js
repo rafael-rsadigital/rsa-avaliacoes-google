@@ -1,4 +1,5 @@
 const BUCKET = "fotos-clientes";
+const VIDEO_BUCKET = "videos-clientes";
 const LINK_BUCKET = "links-fotos";
 
 function supabaseBase() {
@@ -124,4 +125,66 @@ export async function readPhotoLink(slug) {
   } catch {
     return null;
   }
+}
+
+let videoBucketReady = false;
+export async function ensureVideoBucket() {
+  if (videoBucketReady) return;
+  try {
+    await storageRequest("bucket/" + VIDEO_BUCKET, { method: "GET" });
+  } catch {
+    await storageRequest("bucket", {
+      method: "POST",
+      body: JSON.stringify({ id: VIDEO_BUCKET, name: VIDEO_BUCKET, public: true, file_size_limit: 78643200, allowed_mime_types: ["video/mp4", "video/quicktime"] })
+    });
+  }
+  videoBucketReady = true;
+}
+export async function createSignedVideoUpload(path) {
+  await ensureVideoBucket();
+  const data = await storageRequest("object/upload/sign/" + VIDEO_BUCKET + "/" + path, { method: "POST", body: "{}" });
+  return supabaseBase() + "/storage/v1" + data.url;
+}
+export function publicVideoUrl(path) {
+  return supabaseBase() + "/storage/v1/object/public/" + VIDEO_BUCKET + "/" + path;
+}
+async function listBucketFiles(bucket, prefix, urlFor) {
+  const folders = await storageRequest("object/list/" + bucket, {
+    method: "POST",
+    body: JSON.stringify({ prefix, limit: 1000, sortBy: { column: "created_at", order: "desc" } })
+  });
+  const files = [];
+  for (const entry of folders || []) {
+    if (entry.id) {
+      files.push({ name: entry.name, path: prefix + "/" + entry.name, createdAt: entry.created_at, size: entry.metadata?.size || null, url: urlFor(prefix + "/" + entry.name) });
+    } else {
+      const inner = await storageRequest("object/list/" + bucket, {
+        method: "POST",
+        body: JSON.stringify({ prefix: prefix + "/" + entry.name, limit: 1000, sortBy: { column: "created_at", order: "desc" } })
+      });
+      for (const file of inner || []) {
+        if (!file.id) continue;
+        const path = prefix + "/" + entry.name + "/" + file.name;
+        files.push({ name: file.name, path, createdAt: file.created_at, size: file.metadata?.size || null, url: urlFor(path) });
+      }
+    }
+  }
+  return files;
+}
+export async function listVideos(prefix) {
+  await ensureVideoBucket();
+  const videos = await listBucketFiles(VIDEO_BUCKET, prefix, publicVideoUrl);
+  videos.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  return videos;
+}
+export async function deleteVideos(paths) {
+  await ensureVideoBucket();
+  return storageRequest("object/" + VIDEO_BUCKET, { method: "DELETE", body: JSON.stringify({ prefixes: paths }) });
+}
+export async function cleanupOldVideos(prefix) {
+  const videos = await listVideos(prefix);
+  const limit = Date.now() - 14 * 24 * 60 * 60 * 1000;
+  const old = videos.filter((video) => new Date(video.createdAt).getTime() < limit);
+  if (old.length) await deleteVideos(old.map((video) => video.path));
+  return old.length;
 }

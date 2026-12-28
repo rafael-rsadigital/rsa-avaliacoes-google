@@ -29,7 +29,8 @@ label.title span{color:#4285f4}
 .drop strong{display:block;margin-top:8px}
 .drop small{color:#7a8a9c;display:block;margin-top:5px}
 .item{display:flex;gap:12px;align-items:center;margin-top:14px;background:#f7f9fc;border:1px solid #e2e8f0;border-radius:14px;padding:10px}
-.item img{width:72px;height:72px;object-fit:cover;border-radius:10px;background:#e2e8f0;flex:none}
+.item img,.item video{width:72px;height:72px;object-fit:cover;border-radius:10px;background:#e2e8f0;flex:none}
+.notice{background:#fff7e0;border:1px solid #f2d488;border-radius:12px;padding:12px 14px;margin:0 0 16px;font-size:14px;color:#6b5410}
 .item .fields{flex:1;min-width:0}
 .item .name{font-size:13px;color:#5b6b7c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .item input{width:100%;border:1px solid #cbd5e1;border-radius:9px;padding:10px;margin-top:6px;font-size:15px}
@@ -53,28 +54,29 @@ button.send:disabled{background:#cbd5e1;cursor:not-allowed}
   <div class="body">
     <div id="formView">
       <h1 id="businessName">Enviar fotos</h1>
-      <p class="sub">Suas fotos ajudam novos clientes a conhecer a empresa no Google.</p>
-      <label class="title">Clique abaixo para inserir suas fotos <span>*</span></label>
+      <p class="sub">Suas fotos e vídeos ajudam novos clientes a conhecer a empresa no Google.</p>
+      <p class="notice"><strong>Observação sobre vídeos:</strong> envie vídeos de <strong>até 30 segundos</strong> e com <strong>no máximo 75 MB</strong>. Vídeos maiores não são aceitos pelo Google.</p>
+      <label class="title">Clique abaixo para inserir suas fotos e vídeos <span>*</span></label>
       <div class="drop" id="drop">
         <div class="icon">☁</div>
         <strong>Clique para escolher ou arraste aqui</strong>
-        <small>Tamanho máximo: 15 MB por foto</small>
-        <small>JPG, PNG, WEBP ou HEIC · você pode selecionar várias fotos</small>
+        <small>Foto: até 15 MB · Vídeo: até 30 segundos e no máximo 75 MB</small>
+        <small>JPG, PNG, WEBP, HEIC, MP4 ou MOV · você pode selecionar vários arquivos</small>
       </div>
-      <input type="file" id="files" accept="image/*,.heic,.heif" multiple hidden>
+      <input type="file" id="files" accept="image/*,video/mp4,video/quicktime,.heic,.heif,.mp4,.mov" multiple hidden>
       <div id="list"></div>
       <div class="progress" id="progress"><div id="progressBar"></div></div>
       <p id="status"></p>
       <div class="footer">
-        <span class="count" id="count">Nenhuma foto selecionada</span>
+        <span class="count" id="count">Nenhum arquivo selecionado</span>
         <button class="send" id="send" disabled>Enviar ›</button>
       </div>
     </div>
     <div class="success" id="successView">
       <div class="check">✓</div>
-      <h1>Fotos enviadas!</h1>
-      <p class="sub">Obrigado. As fotos já foram recebidas e serão usadas no perfil da empresa no Google.</p>
-      <button class="send" id="again">Enviar mais fotos</button>
+      <h1>Arquivos enviados!</h1>
+      <p class="sub">Obrigado. As fotos e vídeos já foram recebidos e serão usados no perfil da empresa no Google.</p>
+      <button class="send" id="again">Enviar mais arquivos</button>
     </div>
   </div>
 </div>
@@ -94,7 +96,9 @@ function render() {
   $("list").innerHTML = "";
   items.forEach((item, index) => {
     const row = document.createElement("div"); row.className = "item";
-    const img = document.createElement("img");
+    const isVideo = item.file.type.startsWith("video/") || /\.(mp4|mov)$/i.test(item.file.name);
+    const img = document.createElement(isVideo ? "video" : "img");
+    if (isVideo) { img.muted = true; img.playsInline = true; img.preload = "metadata"; }
     if (!/\.hei[cf]$/i.test(item.file.name)) img.src = URL.createObjectURL(item.file);
     const fields = document.createElement("div"); fields.className = "fields";
     fields.innerHTML = '<div class="name"></div>';
@@ -110,14 +114,37 @@ function render() {
     row.append(img, fields, remove);
     $("list").appendChild(row);
   });
-  $("count").textContent = items.length ? items.length + " foto(s) selecionada(s)" : "Nenhuma foto selecionada";
+  $("count").textContent = items.length ? items.length + " arquivo(s) selecionado(s)" : "Nenhum arquivo selecionado";
   $("send").disabled = !items.length || !token;
 }
-function addFiles(fileList) {
-  const accepted = [...fileList].filter(f => (f.type.startsWith("image/") || /\.hei[cf]$/i.test(f.name)) && f.size <= 15 * 1024 * 1024);
-  const rejected = fileList.length - accepted.length;
+function videoDuration(file) {
+  return new Promise(resolve => {
+    const video = document.createElement("video");
+    video.preload = "metadata";
+    video.onloadedmetadata = () => { URL.revokeObjectURL(video.src); resolve(video.duration || 0); };
+    video.onerror = () => resolve(0);
+    video.src = URL.createObjectURL(file);
+  });
+}
+async function addFiles(fileList) {
+  const accepted = [];
+  const problems = [];
+  for (const file of fileList) {
+    const isVideo = file.type.startsWith("video/") || /\.(mp4|mov)$/i.test(file.name);
+    const isPhoto = file.type.startsWith("image/") || /\.hei[cf]$/i.test(file.name);
+    if (isVideo) {
+      if (file.size > 75 * 1024 * 1024) { problems.push(file.name + " passa de 75 MB"); continue; }
+      const duration = await videoDuration(file);
+      if (duration > 30.5) { problems.push(file.name + " tem " + Math.round(duration) + " segundos, o limite é 30"); continue; }
+      accepted.push(file);
+    } else if (isPhoto && file.size <= 15 * 1024 * 1024) {
+      accepted.push(file);
+    } else {
+      problems.push(file.name + " não é foto de até 15 MB nem vídeo de até 30 segundos e 75 MB");
+    }
+  }
   items.push(...accepted.map(file => ({ file, comment: "" })));
-  $("status").innerHTML = rejected ? '<span class="err">' + rejected + " arquivo(s) ignorado(s): envie apenas fotos de até 15 MB.</span>" : "";
+  $("status").innerHTML = problems.length ? '<span class="err">Não aceito: ' + problems.join("; ") + ".</span>" : "";
   render();
 }
 $("drop").addEventListener("click", () => $("files").click());
@@ -131,7 +158,9 @@ async function prepare(file) {
     const converted = await heic2any({ blob: file, toType: "image/jpeg", quality: 0.9 });
     return { blob: Array.isArray(converted) ? converted[0] : converted, extension: "jpg", type: "image/jpeg" };
   }
-  return { blob: file, extension: (file.name.split(".").pop() || "jpg").toLowerCase(), type: file.type || "image/jpeg" };
+  const extension = (file.name.split(".").pop() || "jpg").toLowerCase();
+  const type = file.type || (extension === "mp4" ? "video/mp4" : extension === "mov" ? "video/quicktime" : "image/jpeg");
+  return { blob: file, extension, type };
 }
 
 $("send").addEventListener("click", async () => {
@@ -140,7 +169,7 @@ $("send").addEventListener("click", async () => {
   let done = 0;
   for (const item of items) {
     try {
-      $("status").textContent = "Enviando foto " + (done + 1) + " de " + items.length + "...";
+      $("status").textContent = "Enviando arquivo " + (done + 1) + " de " + items.length + "...";
       const prepared = await prepare(item.file);
       const res = await fetch("/api/media", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "sign-upload", token, comment: item.comment, extension: prepared.extension }) });
       const data = await res.json().catch(() => ({}));

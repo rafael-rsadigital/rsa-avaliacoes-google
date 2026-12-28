@@ -1,6 +1,6 @@
 import { getGoogleAccessToken, safeEqual, hasValidSession, signState, verifyState, photoLinkCode } from "../lib/google.js";
 import { BANNER_JPEG_BASE64 } from "../lib/banner.js";
-import { cleanupOldPhotos, createSignedUpload, deletePhotos, listPhotos, publicPhotoUrl, slugifyFileName, savePhotoLink, readPhotoLink } from "../lib/photos.js";
+import { cleanupOldPhotos, createSignedUpload, deletePhotos, listPhotos, publicPhotoUrl, cleanupOldVideos, createSignedVideoUpload, deleteVideos, listVideos, publicVideoUrl, slugifyFileName, savePhotoLink, readPhotoLink } from "../lib/photos.js";
 import { resolveGoogleLocationName } from "../lib/resolve-google-location.js";
 
 const CATEGORIES = new Set(["ADDITIONAL","EXTERIOR","INTERIOR","PRODUCT","AT_WORK","FOOD_AND_DRINK","MENU","COMMON_AREA","ROOMS","TEAMS"]);
@@ -53,28 +53,35 @@ async function photosHandler(req, res) {
       const payload = verifyState(req.body?.token);
       if (payload.scope !== "photo-upload") throw new Error("Link de upload inválido.");
       const ext = String(req.body?.extension || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "");
-      if (!["jpg", "jpeg", "png", "webp"].includes(ext)) throw new Error("Envie apenas fotos JPG, PNG ou WebP.");
+      const isVideo = ["mp4", "mov"].includes(ext);
+      if (!isVideo && !["jpg", "jpeg", "png", "webp"].includes(ext)) throw new Error("Envie apenas fotos JPG, PNG ou WebP e vídeos MP4 ou MOV de até 30 segundos e no máximo 75 MB.");
       const stamp = new Date().toISOString().slice(0, 10);
-      const name = slugifyFileName(req.body?.comment, "foto-" + Date.now()) + "-" + Math.random().toString(36).slice(2, 7) + "." + (ext === "jpeg" ? "jpg" : ext);
+      const name = slugifyFileName(req.body?.comment, (isVideo ? "video-" : "foto-") + Date.now()) + "-" + Math.random().toString(36).slice(2, 7) + "." + (ext === "jpeg" ? "jpg" : ext);
       const path = payload.folder + "/" + stamp + "/" + name;
-      const uploadUrl = await createSignedUpload(path);
+      const uploadUrl = isVideo ? await createSignedVideoUpload(path) : await createSignedUpload(path);
       cleanupOldPhotos(payload.folder).catch(() => {});
-      return res.status(200).json({ uploadUrl, path, publicUrl: publicPhotoUrl(path), fileName: name });
+      cleanupOldVideos(payload.folder).catch(() => {});
+      return res.status(200).json({ uploadUrl, path, publicUrl: isVideo ? publicVideoUrl(path) : publicPhotoUrl(path), fileName: name, kind: isVideo ? "video" : "photo" });
     }
 
     if (!hasValidSession(req)) return res.status(401).json({ message: "Entre na Central para gerenciar as fotos." });
 
     if (action === "list") {
       const folder = locationFolder(req.body?.locationName);
-      const removed = await cleanupOldPhotos(folder).catch(() => 0);
-      const photos = await listPhotos(folder);
-      return res.status(200).json({ photos, removedExpired: removed });
+      const removed = (await cleanupOldPhotos(folder).catch(() => 0)) + (await cleanupOldVideos(folder).catch(() => 0));
+      const photos = (await listPhotos(folder)).map((item) => ({ ...item, kind: "photo" }));
+      const videos = (await listVideos(folder).catch(() => [])).map((item) => ({ ...item, kind: "video" }));
+      const all = [...photos, ...videos].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+      return res.status(200).json({ photos: all, removedExpired: removed });
     }
 
     if (action === "delete") {
       const paths = Array.isArray(req.body?.paths) ? req.body.paths.filter((p) => typeof p === "string" && !p.includes("..")) : [];
-      if (!paths.length) throw new Error("Selecione ao menos uma foto.");
-      await deletePhotos(paths);
+      if (!paths.length) throw new Error("Selecione ao menos uma foto ou vídeo.");
+      const videoPaths = paths.filter((p) => /\.(mp4|mov)$/i.test(p));
+      const photoPaths = paths.filter((p) => !/\.(mp4|mov)$/i.test(p));
+      if (photoPaths.length) await deletePhotos(photoPaths);
+      if (videoPaths.length) await deleteVideos(videoPaths);
       return res.status(200).json({ deleted: paths.length });
     }
 
@@ -96,11 +103,12 @@ export default async function handler(req, res) {
 
   const accountKey = req.body?.accountKey;
   const bearerToken = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-  const { locationName, sourceUrl, category = "ADDITIONAL" } = req.body || {};
+  const { locationName, sourceUrl, category = "ADDITIONAL", mediaFormat = "PHOTO" } = req.body || {};
   if (accountKey && !hasValidSession(req) && (!process.env.GOOGLE_CONNECT_SECRET || !safeEqual(req.body?.key, process.env.GOOGLE_CONNECT_SECRET))) return res.status(401).json({ message: "Chave administrativa inválida para esta conta Google." });
   if (!accountKey && !bearerToken) return res.status(401).json({ message: "Conecte sua conta Google novamente." });
   if (!/^accounts\/[^/]+\/locations\/[^/]+$/.test(locationName || "") && !/^locations\/[^/]+$/.test(locationName || "")) return res.status(400).json({ message: "Ficha Google inválida." });
-  if (!validPublicImageUrl(sourceUrl || "")) return res.status(400).json({ message: "Informe um link público HTTPS válido para a imagem." });
+  if (!validPublicImageUrl(sourceUrl || "")) return res.status(400).json({ message: "Informe um link público HTTPS válido para a mídia." });
+  if (!["PHOTO", "VIDEO"].includes(mediaFormat)) return res.status(400).json({ message: "Formato de mídia inválido." });
   if (!CATEGORIES.has(category)) return res.status(400).json({ message: "Categoria de foto inválida." });
 
   try {
@@ -110,15 +118,15 @@ export default async function handler(req, res) {
       method: "POST",
       headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
       body: JSON.stringify({
-        mediaFormat: "PHOTO",
+        mediaFormat,
         locationAssociation: { category },
         sourceUrl
       }),
       cache: "no-store"
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) return res.status(response.status).json({ message: data.error?.message || data.message || "O Google não conseguiu adicionar a foto à galeria." });
-    return res.status(200).json({ success: true, media: data, message: "Foto enviada ao Perfil da Empresa." });
+    if (!response.ok) return res.status(response.status).json({ message: data.error?.message || data.message || "O Google não conseguiu adicionar a mídia à galeria. Vídeo precisa ter até 30 segundos, no máximo 75 MB e ao menos 720p." });
+    return res.status(200).json({ success: true, media: data, message: mediaFormat === "VIDEO" ? "Vídeo enviado ao Perfil da Empresa." : "Foto enviada ao Perfil da Empresa." });
   } catch (error) {
     return res.status(500).json({ message: error.message || "Erro ao publicar foto na galeria." });
   }
