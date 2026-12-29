@@ -89,6 +89,47 @@ export default async function handler(req, res) {
     if (!req.body?.action && !forceRefresh && !Object.keys(cutoffs).length && overviewCache.value && Date.now() - overviewCache.at < 3 * 60 * 1000) {
       return res.status(200).json({ ...overviewCache.value, cached: true });
     }
+    if (req.body?.action === "generate-reply") {
+      const apiKey = process.env.GEMINI_API_KEY;
+      if (!apiKey) return res.status(400).json({ message: "Falta salvar a chave GEMINI_API_KEY na Vercel e fazer redeploy." });
+      const business = String(req.body?.business || "").slice(0, 200);
+      const reviewer = String(req.body?.reviewer || "cliente").slice(0, 100);
+      const stars = Number(req.body?.stars) || 5;
+      const comment = String(req.body?.comment || "").slice(0, 2000);
+      const voice = /soriano|íntima chique|intima chique/i.test(business)
+        ? "Escreva no feminino, como a dona do negócio."
+        : /lc3|bruno/i.test(business)
+          ? "Escreva em primeira pessoa, como o dono do negócio."
+          : "Escreva como a equipe do negócio, usando 'agradecemos' e 'nós'.";
+      const prompt = [
+        "Você escreve respostas a avaliações do Google para empresas locais brasileiras.",
+        "Empresa: " + business,
+        "Quem avaliou: " + reviewer + " (" + stars + " estrelas)",
+        comment ? "Avaliação: \"" + comment + "\"" : "Avaliação só com estrelas, sem texto.",
+        "Regras obrigatórias:",
+        "- Simples e natural, como uma pessoa de verdade escreveria. 2 ou 3 frases curtas.",
+        "- Comece pelo primeiro nome de quem avaliou.",
+        "- Agradeça pela confiança e pela preferência.",
+        "- NUNCA use 'Ficamos felizes', 'Saber que...', nem parafraseie a avaliação disfarçado.",
+        "- Sem travessão, sem informalidade tipo 'valeu', sem emoji, sem hashtag.",
+        "- " + voice,
+        stars <= 3
+          ? "- Avaliação negativa: peça desculpas sem discutir, reconheça o problema de forma breve e convide a pessoa a falar direto com a empresa para resolver. Não prometa o que não sabe."
+          : "- Avaliação positiva: tom cordial e profissional, convide a voltar quando precisar.",
+        "Exemplo de padrão aprovado: \"Wagner, agradecemos pela confiança e pela parceria de tantos anos! É muito importante para nós saber que nosso trabalho é reconhecido pela honestidade e seriedade. Obrigado pela preferência!\"",
+        "Responda só com o texto da resposta, sem aspas e sem explicação."
+      ].join("\n");
+      const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.7, maxOutputTokens: 300 } })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) return res.status(502).json({ message: data.error?.message || "O Gemini recusou a geração." });
+      const text = (data.candidates?.[0]?.content?.parts || []).map((part) => part.text || "").join("").trim().replace(/^"|"$/g, "");
+      if (!text) return res.status(502).json({ message: "O Gemini não devolveu texto. Tente de novo." });
+      return res.status(200).json({ reply: text });
+    }
     const { locations, perAccount } = await listLocationsAcrossAccounts(forceRefresh);
     if (req.body?.action === "prospect-search" || req.body?.action === "geogrid") {
       const apiKey = process.env.PLACES_API_KEY;
