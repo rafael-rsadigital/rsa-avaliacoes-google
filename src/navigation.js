@@ -308,11 +308,60 @@
       card.append(h, p, button);
       content.append(card);
     }
+
+    function showGeogrid() {
+      content.innerHTML =
+        '<div class="cutoff-box"><p>Mapa de posicionamento por palavra-chave: em cada ponto da grade, a posição da ficha na busca feita daquele lugar. Verde é top 3, amarelo é meio, vermelho é fora do top 20.</p>' +
+        '<input type="text" class="geogrid-keyword companies-search" placeholder="Palavra-chave, ex.: oficina mecânica">' +
+        '<select class="geogrid-radius companies-search"><option value="1">Raio 1 km</option><option value="2">Raio 2 km</option><option value="3" selected>Raio 3 km</option><option value="5">Raio 5 km</option><option value="10">Raio 10 km</option></select>' +
+        '<select class="geogrid-size companies-search"><option value="3">Grade 3x3</option><option value="5" selected>Grade 5x5</option><option value="7">Grade 7x7</option><option value="9">Grade 9x9</option></select>' +
+        '<button type="button" class="btn primary geogrid-run">Gerar mapa</button>' +
+        '<span class="cutoff-msg geogrid-msg"></span></div>' +
+        '<div class="geogrid-result"></div>';
+      const keyword = content.querySelector(".geogrid-keyword");
+      const radius = content.querySelector(".geogrid-radius");
+      const size = content.querySelector(".geogrid-size");
+      const run = content.querySelector(".geogrid-run");
+      const msg = content.querySelector(".geogrid-msg");
+      const result = content.querySelector(".geogrid-result");
+      run.addEventListener("click", async () => {
+        if (!keyword.value.trim()) { msg.textContent = "Informe a palavra-chave."; return; }
+        run.disabled = true;
+        msg.textContent = "Consultando a grade no Google...";
+        result.innerHTML = "";
+        try {
+          const response = await fetch("/api/overview", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "geogrid", locationName: row.name, keyword: keyword.value.trim(), radiusKm: Number(radius.value), grid: Number(size.value) })
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.message || "Não foi possível gerar o mapa.");
+          msg.textContent = "";
+          const pins = data.points.map(point => {
+            const kind = !point.rank ? "bad" : point.rank <= 3 ? "ok" : point.rank <= 10 ? "warn" : "bad";
+            return '<div class="geogrid-pin is-' + kind + '" title="Posição ' + (point.rank || "fora do top 20") + '">' + (point.rank || "—") + '</div>';
+          }).join("");
+          result.innerHTML =
+            '<div class="dash-strip"><div><small>Palavra-chave</small><strong style="font-size:16px">' + data.keyword + '</strong></div>' +
+            '<div><small>Top 3</small><strong>' + data.summary.top3 + '/' + data.summary.total + '</strong></div>' +
+            '<div><small>Aparece</small><strong>' + data.summary.ranked + '/' + data.summary.total + '</strong></div>' +
+            '<div><small>Posição média</small><strong>' + (data.summary.average ?? "—") + '</strong></div></div>' +
+            '<div class="geogrid-map" style="grid-template-columns:repeat(' + data.grid + ',52px)">' + pins + '</div>' +
+            '<p class="cutoff-msg">Centro da grade é a empresa. Posição aproximada pela Places API do Google.</p>';
+        } catch (error) {
+          msg.textContent = error.message;
+        } finally {
+          run.disabled = false;
+        }
+      });
+    }
     const tabDefs = [
       ["Visão Geral", showOverview],
       ["Avaliações", () => showAction("Avaliações", row.pendingReviews + " avaliação(ões) sem resposta nesta ficha.", () => { selectLocationByName(row.name); setView("reviews"); })],
       ["Postagens", () => showAction("Postagens", row.scheduledCount + " postagem(ns) agendada(s). Última há " + daysLabel(row.lastPostDays) + ".", () => { selectLocationByName(row.name); setView("publications"); })],
       ["Galeria", () => showAction("Galeria", row.mediaCount + " mídias na galeria. Última há " + daysLabel(row.lastMediaDays) + ".", () => { location.href = "/fotos.html?location=" + encodeURIComponent(row.name || ""); })],
+      ["Posicionamento", showGeogrid],
       ["Relatório", () => showAction("Relatório", "Desempenho completo com link para o cliente e PDF.", () => setView("reports"))]
     ];
     tabDefs.forEach(([label, fn], index) => {

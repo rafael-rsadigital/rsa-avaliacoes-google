@@ -233,7 +233,7 @@ export async function listGoogleLocations(token) {
       let pageToken = "";
       do {
         const url = new URL(BUSINESS_INFO_API + "/" + account.name + "/locations");
-        url.searchParams.set("readMask", "name,title,storefrontAddress,websiteUri");
+        url.searchParams.set("readMask", "name,title,storefrontAddress,websiteUri,metadata,latlng");
         url.searchParams.set("pageSize", "100");
         if (pageToken) url.searchParams.set("pageToken", pageToken);
         const page = await googleGet(url, token);
@@ -244,7 +244,9 @@ export async function listGoogleLocations(token) {
             accountName: account.name,
             title: location.title || "Empresa sem nome",
             address: location.storefrontAddress || null,
-            websiteUri: location.websiteUri || null
+            websiteUri: location.websiteUri || null,
+            placeId: location.metadata?.placeId || null,
+            latlng: location.latlng || null
           });
         }
         pageToken = page.nextPageToken || "";
@@ -260,7 +262,7 @@ export async function listGoogleLocations(token) {
     let pageToken = "";
     do {
       const url = new URL(BUSINESS_INFO_API + "/accounts/-/locations");
-      url.searchParams.set("readMask", "name,title,storefrontAddress,websiteUri");
+      url.searchParams.set("readMask", "name,title,storefrontAddress,websiteUri,metadata,latlng");
       url.searchParams.set("pageSize", "100");
       if (pageToken) url.searchParams.set("pageToken", pageToken);
       const page = await googleGet(url, token);
@@ -271,7 +273,9 @@ export async function listGoogleLocations(token) {
           accountName: null,
           title: location.title || "Empresa sem nome",
           address: location.storefrontAddress || null,
-          websiteUri: location.websiteUri || null
+          websiteUri: location.websiteUri || null,
+          placeId: location.metadata?.placeId || null,
+          latlng: location.latlng || null
         });
       }
       pageToken = page.nextPageToken || "";

@@ -89,6 +89,73 @@ export default async function handler(req, res) {
       return res.status(200).json({ ...overviewCache.value, cached: true });
     }
     const { locations, perAccount } = await listLocationsAcrossAccounts(forceRefresh);
+    if (req.body?.action === "geogrid") {
+      const apiKey = process.env.PLACES_API_KEY;
+      if (!apiKey) return res.status(400).json({ message: "Falta ativar a Places API e salvar a chave PLACES_API_KEY na Vercel." });
+      const keyword = String(req.body?.keyword || "").trim();
+      if (!keyword) return res.status(400).json({ message: "Informe a palavra-chave." });
+      const grid = [3, 5, 7, 9].includes(Number(req.body?.grid)) ? Number(req.body.grid) : 5;
+      const radiusKm = Math.min(20, Math.max(0.5, Number(req.body?.radiusKm) || 3));
+      const location = locations.find((item) => item.name === req.body?.locationName);
+      if (!location) return res.status(404).json({ message: "Empresa não encontrada." });
+      if (!location.placeId || !location.latlng?.latitude) return res.status(400).json({ message: "Esta ficha não tem Place ID ou coordenadas no Google." });
+      const centerLat = location.latlng.latitude;
+      const centerLng = location.latlng.longitude;
+      const stepKm = grid > 1 ? (radiusKm * 2) / (grid - 1) : 0;
+      const points = [];
+      for (let rowIndex = 0; rowIndex < grid; rowIndex++) {
+        for (let colIndex = 0; colIndex < grid; colIndex++) {
+          const dy = (grid / 2 - 0.5 - rowIndex) * stepKm;
+          const dx = (colIndex - grid / 2 + 0.5) * stepKm;
+          points.push({
+            row: rowIndex, col: colIndex,
+            latitude: centerLat + dy / 111.32,
+            longitude: centerLng + dx / (111.32 * Math.cos(centerLat * Math.PI / 180))
+          });
+        }
+      }
+      const queue = [...points];
+      async function geogridWorker() {
+        while (queue.length) {
+          const point = queue.shift();
+          try {
+            const response = await fetch("https://places.googleapis.com/v1/places:searchText", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "X-Goog-Api-Key": apiKey, "X-Goog-FieldMask": "places.id" },
+              body: JSON.stringify({
+                textQuery: keyword,
+                languageCode: "pt-BR",
+                regionCode: "BR",
+                pageSize: 20,
+                locationBias: { circle: { center: { latitude: point.latitude, longitude: point.longitude }, radius: Math.max(500, stepKm * 1000) } }
+              })
+            });
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error?.message || "Places API recusou a busca.");
+            const ids = (data.places || []).map((place) => place.id);
+            const index = ids.indexOf(location.placeId);
+            point.rank = index >= 0 ? index + 1 : null;
+          } catch (error) {
+            point.rank = null;
+            point.error = error.message;
+          }
+        }
+      }
+      await Promise.all(Array.from({ length: 6 }, geogridWorker));
+      points.sort((a, b) => a.row - b.row || a.col - b.col);
+      const ranked = points.filter((point) => point.rank);
+      return res.status(200).json({
+        keyword, grid, radiusKm, title: location.title,
+        points,
+        summary: {
+          top3: points.filter((point) => point.rank && point.rank <= 3).length,
+          ranked: ranked.length,
+          total: points.length,
+          average: ranked.length ? +(ranked.reduce((sum, point) => sum + point.rank, 0) / ranked.length).toFixed(1) : null
+        },
+        generatedAt: new Date().toISOString()
+      });
+    }
     if (req.body?.action === "health") {
       const rows = await buildHealth(locations, cutoffTime);
       const movement = { reviews: [0,0,0], posts: [0,0,0], media: [0,0,0] };
