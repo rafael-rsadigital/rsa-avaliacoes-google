@@ -337,18 +337,31 @@
         const box = content.querySelector(".company-performance");
         if (!box) return;
         const report = data.report || data;
-        const totals = report.totals || report.summary || {};
-        const pick = (...keys) => { for (const k of keys) if (totals[k] !== undefined) return totals[k]; return null; };
-        const views = pick("views", "totalViews", "impressions");
-        const interactions = pick("interactions", "totalInteractions");
-        const calls = pick("calls", "phoneCalls");
-        const routes = pick("routes", "directions", "directionRequests");
-        if (views === null && interactions === null) { box.textContent = "Desempenho disponível na aba Relatórios."; return; }
+        const summary = report.summary || {};
+        const fmt = (item) => {
+          if (!item || item.value === null || item.value === undefined) return "—";
+          const change = item.changePercent;
+          const suffix = change === null || change === undefined ? "" :
+            ' <small style="color:' + (change >= 0 ? "#15803d" : "#dc2626") + ';font-size:12px">' +
+            (change >= 0 ? "▲ " : "▼ ") + Math.abs(change).toLocaleString("pt-BR") + '%</small>';
+          return Number(item.value).toLocaleString("pt-BR") + suffix;
+        };
+        if (!summary.impressions && !summary.interactions) { box.textContent = "Desempenho disponível na aba Relatórios."; return; }
+        const breakdown = report.breakdown || {};
+        const keywords = (report.keywords?.items || []).slice(0, 5);
         box.innerHTML = '<div class="dash-grid">' +
-          '<article class="dash-card"><strong>' + (views ?? "—") + '</strong><span>Visualizações</span></article>' +
-          '<article class="dash-card"><strong>' + (interactions ?? "—") + '</strong><span>Interações</span></article>' +
-          '<article class="dash-card"><strong>' + (calls ?? "—") + '</strong><span>Ligações</span></article>' +
-          '<article class="dash-card"><strong>' + (routes ?? "—") + '</strong><span>Rotas</span></article></div>';
+          '<article class="dash-card"><strong>' + fmt(summary.impressions) + '</strong><span>Visualizações</span></article>' +
+          '<article class="dash-card"><strong>' + fmt(summary.interactions) + '</strong><span>Interações</span></article>' +
+          '<article class="dash-card"><strong>' + fmt(summary.websiteClicks) + '</strong><span>Cliques no site</span></article>' +
+          '<article class="dash-card"><strong>' + fmt(summary.calls) + '</strong><span>Ligações</span></article>' +
+          '<article class="dash-card"><strong>' + fmt(summary.directions) + '</strong><span>Rotas</span></article>' +
+          '<article class="dash-card"><strong>' + fmt(summary.messages) + '</strong><span>Mensagens</span></article></div>' +
+          '<p class="cutoff-msg">Comparado aos 30 dias anteriores. Busca: ' + (breakdown.search?.toLocaleString("pt-BR") ?? "—") +
+          ' · Maps: ' + (breakdown.maps?.toLocaleString("pt-BR") ?? "—") +
+          ' · Celular: ' + (breakdown.mobile?.toLocaleString("pt-BR") ?? "—") +
+          ' · Computador: ' + (breakdown.desktop?.toLocaleString("pt-BR") ?? "—") + '.</p>' +
+          (keywords.length ? '<p class="cutoff-msg">Buscas que trouxeram a ficha: ' +
+            keywords.map(k => k.keyword + (k.value !== null && k.value !== undefined ? " (" + k.value + ")" : "")).join(" · ") + '</p>' : '');
       }).catch(() => {
         const box = content.querySelector(".company-performance");
         if (box) box.textContent = "Não foi possível carregar o desempenho agora.";
