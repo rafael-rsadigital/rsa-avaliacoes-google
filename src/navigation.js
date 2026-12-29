@@ -24,6 +24,7 @@
       <a class="app-nav-link" href="/fotos.html" style="text-decoration:none"><span class="app-nav-icon">▧</span>Fotos e vídeos</a>
       <button class="app-nav-link" type="button" data-view="publications"><span class="app-nav-icon">▧</span>Publicações<span class="app-nav-meta">Ativo</span></button>
       <div class="app-nav-label">Inteligência</div>
+      <button class="app-nav-link" type="button" data-view="prospecting"><span class="app-nav-icon">◎</span>Prospecção</button>
       <button class="app-nav-link" type="button" data-view="reports"><span class="app-nav-icon">▥</span>Relatórios</button>
       <button class="app-nav-link" type="button" data-view="proposals"><span class="app-nav-icon">▤</span>Propostas</button>
       <div class="app-nav-label">Configuração</div>
@@ -442,6 +443,7 @@
             '<div><small>Aparece</small><strong>' + data.summary.ranked + '/' + data.summary.total + '</strong></div>' +
             '<div><small>Posição média</small><strong>' + (data.summary.average ?? "—") + '</strong></div></div>' +
             '<div class="geogrid-leaflet"></div>' +
+            (data.warning ? '<p class="cutoff-msg" style="color:#b45309;font-weight:600">' + data.warning + '</p>' : '') +
             '<p class="cutoff-msg">Centro: ' + data.centerLabel + '. Clique num pino para ver 1º, 2º e 3º daquele ponto. Clique no mapa para mover o centro e gerar de novo. Posição aproximada pela Places API do Google.</p>';
           await renderGeogridMap(result.querySelector(".geogrid-leaflet"), data, async (latlng) => {
             manualCenter = { latitude: latlng.lat, longitude: latlng.lng, label: "Ponto escolhido no mapa" };
@@ -648,6 +650,81 @@
     search.addEventListener("input", draw);
     refresh.addEventListener("click", () => load(true));
     load(false);
+  }
+
+
+  function renderProspecting() {
+    placeholder.innerHTML = "";
+    const section = document.createElement("div");
+    section.className = "health-panel";
+    section.innerHTML =
+      '<div class="companies-heading"><div><div class="nav-placeholder-kicker">Inteligência</div>' +
+      '<h2>Prospecção</h2><p>Mapa de posicionamento de qualquer empresa com ficha no Google, mesmo fora da sua base. Busque a empresa, escolha o resultado certo e gere o mapa.</p></div></div>' +
+      '<div class="cutoff-box">' +
+      '<input type="text" class="geogrid-prospect companies-search" placeholder="Nome da empresa + cidade, ex.: Padaria Sol Guarujá">' +
+      '<button type="button" class="btn secondary geogrid-prospect-search">Buscar empresa</button>' +
+      '<span class="cutoff-msg geogrid-msg"></span>' +
+      '<div class="geogrid-prospect-results" style="flex:1 1 100%"></div>' +
+      '<input type="text" class="geogrid-keyword companies-search" placeholder="Palavra-chave, ex.: padaria">' +
+      '<select class="geogrid-radius companies-search"><option value="1">Raio 1 km</option><option value="2">Raio 2 km</option><option value="3" selected>Raio 3 km</option><option value="5">Raio 5 km</option><option value="10">Raio 10 km</option></select>' +
+      '<select class="geogrid-size companies-search"><option value="3">Grade 3x3</option><option value="5" selected>Grade 5x5</option><option value="7">Grade 7x7</option><option value="9">Grade 9x9</option></select>' +
+      '<input type="text" class="geogrid-center companies-search" placeholder="Centro opcional: cidade ou bairro">' +
+      '<button type="button" class="btn primary geogrid-run">Gerar mapa</button></div>' +
+      '<div class="geogrid-result"></div>';
+    placeholder.append(section);
+    let prospect = null;
+    let manualCenter = null;
+    const q = (sel) => section.querySelector(sel);
+    const msg = q(".geogrid-msg");
+    const result = q(".geogrid-result");
+    q(".geogrid-prospect-search").addEventListener("click", async () => {
+      const query = q(".geogrid-prospect").value.trim();
+      if (!query) { msg.textContent = "Informe nome da empresa e cidade."; return; }
+      msg.textContent = "Buscando empresa no Google...";
+      try {
+        const response = await fetch("/api/overview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "prospect-search", query }) });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.message || "Busca não concluída.");
+        msg.textContent = data.results.length ? "Escolha a empresa certa:" : "Nenhuma empresa encontrada.";
+        q(".geogrid-prospect-results").innerHTML = data.results.map((item, index) =>
+          '<button type="button" class="btn secondary geogrid-prospect-pick" data-index="' + index + '" style="margin:4px 6px 0 0">' + item.title + (item.address ? " · " + item.address : "") + '</button>').join("");
+        section.querySelectorAll(".geogrid-prospect-pick").forEach((button) => button.addEventListener("click", () => {
+          prospect = data.results[Number(button.dataset.index)];
+          manualCenter = null;
+          msg.textContent = "Prospectando: " + prospect.title + ". Informe a palavra-chave e gere o mapa.";
+          q(".geogrid-prospect-results").innerHTML = "";
+        }));
+      } catch (error) { msg.textContent = error.message; }
+    });
+    async function generate() {
+      if (!prospect) { msg.textContent = "Busque e escolha a empresa primeiro."; return; }
+      const keyword = q(".geogrid-keyword").value.trim();
+      if (!keyword) { msg.textContent = "Informe a palavra-chave."; return; }
+      msg.textContent = "Consultando a grade no Google...";
+      result.innerHTML = "";
+      try {
+        const response = await fetch("/api/overview", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "geogrid", prospect, keyword, radiusKm: Number(q(".geogrid-radius").value), grid: Number(q(".geogrid-size").value), center: manualCenter, centerQuery: manualCenter ? "" : q(".geogrid-center").value.trim() })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.message || "Não foi possível gerar o mapa.");
+        msg.textContent = "";
+        result.innerHTML =
+          '<div class="dash-strip"><div><small>Empresa</small><strong style="font-size:16px">' + data.title + '</strong></div>' +
+          '<div><small>Palavra-chave</small><strong style="font-size:16px">' + data.keyword + '</strong></div>' +
+          '<div><small>Top 3</small><strong>' + data.summary.top3 + '/' + data.summary.total + '</strong></div>' +
+          '<div><small>Aparece</small><strong>' + data.summary.ranked + '/' + data.summary.total + '</strong></div>' +
+          '<div><small>Posição média</small><strong>' + (data.summary.average ?? "—") + '</strong></div></div>' +
+          '<div class="geogrid-leaflet"></div>' +
+          '<p class="cutoff-msg">Centro: ' + data.centerLabel + '. Clique num pino para ver 1º, 2º e 3º. Clique no mapa para mover o centro. Posição aproximada pela Places API do Google.</p>';
+        await renderGeogridMap(result.querySelector(".geogrid-leaflet"), data, async (latlng) => {
+          manualCenter = { latitude: latlng.lat, longitude: latlng.lng, label: "Ponto escolhido no mapa" };
+          await generate();
+        });
+      } catch (error) { msg.textContent = error.message; }
+    }
+    q(".geogrid-run").addEventListener("click", () => { manualCenter = null; generate(); });
   }
 
   function renderCompanies() {
@@ -1897,6 +1974,7 @@
     if (view === "accounts") renderAccounts();
     if (view === "audit") renderAudit();
     if (view === "reports") renderReports();
+    if (view === "prospecting") renderProspecting();
     if (view === "proposals") renderProposals();
     if (view === "create") renderCreateCompany();
     if (view === "claim") renderClaimAccess();

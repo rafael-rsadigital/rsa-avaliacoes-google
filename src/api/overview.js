@@ -133,6 +133,7 @@ export default async function handler(req, res) {
         const location = locations.find((item) => item.name === req.body?.locationName);
         if (!location) return res.status(404).json({ message: "Empresa não encontrada." });
         target = {
+          isServiceArea: Boolean(location.isServiceArea),
           title: location.title,
           placeId: location.placeId || null,
           latitude: location.latlng?.latitude,
@@ -231,6 +232,7 @@ export default async function handler(req, res) {
       const ranked = points.filter((point) => point.rank);
       return res.status(200).json({
         keyword, grid, radiusKm, title: target.title, centerLabel,
+        warning: target.isServiceArea ? "Empresa de área de atendimento sem endereço público: a Places API do Google não retorna esse tipo de ficha nos resultados, então a posição dela neste mapa não é confiável. Os concorrentes mostrados são reais." : null,
         center: { latitude: centerLat, longitude: centerLng },
         points,
         summary: {

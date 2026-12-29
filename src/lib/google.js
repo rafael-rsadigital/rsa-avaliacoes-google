@@ -246,6 +246,7 @@ export async function listGoogleLocations(token) {
             address: location.storefrontAddress || null,
             websiteUri: location.websiteUri || null,
             placeId: location.metadata?.placeId || null,
+            isServiceArea: !location.storefrontAddress,
             latlng: location.latlng || null
           });
         }
@@ -275,6 +276,7 @@ export async function listGoogleLocations(token) {
           address: location.storefrontAddress || null,
           websiteUri: location.websiteUri || null,
           placeId: location.metadata?.placeId || null,
+            isServiceArea: !location.storefrontAddress,
           latlng: location.latlng || null
         });
       }
