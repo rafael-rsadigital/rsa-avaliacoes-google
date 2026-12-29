@@ -414,7 +414,7 @@
             '<div><small>Posição média</small><strong>' + (data.summary.average ?? "—") + '</strong></div></div>' +
             '<div class="geogrid-layout"><div class="geogrid-leaflet"></div>' + geogridSidebarHtml(data) + '</div>' +
             (data.warning ? '<p class="cutoff-msg" style="color:#b45309;font-weight:600">' + data.warning + '</p>' : '') +
-            '<p class="cutoff-msg">Centro: ' + data.centerLabel + '. Clique num pino para ver 1º, 2º e 3º daquele ponto. Clique no mapa para mover o centro e gerar de novo. Posição aproximada pela Places API do Google.</p>';
+            '<p class="cutoff-msg">Centro: ' + data.centerLabel + '. Clique num pino para ver o top 10 daquele ponto. Clique no mapa para mover o centro e gerar de novo. Posição aproximada pela Places API do Google.</p>';
           await renderGeogridMap(result.querySelector(".geogrid-leaflet"), data, async (latlng) => {
             manualCenter = { latitude: latlng.lat, longitude: latlng.lng, label: "Ponto escolhido no mapa" };
             centerInput.value = "";
@@ -687,7 +687,7 @@
           '<div><small>Aparece</small><strong>' + data.summary.ranked + '/' + data.summary.total + '</strong></div>' +
           '<div><small>Posição média</small><strong>' + (data.summary.average ?? "—") + '</strong></div></div>' +
           '<div class="geogrid-layout"><div class="geogrid-leaflet"></div>' + geogridSidebarHtml(data) + '</div>' +
-          '<p class="cutoff-msg">Centro: ' + data.centerLabel + '. Clique num pino para ver 1º, 2º e 3º. Clique no mapa para mover o centro. Posição aproximada pela Places API do Google.</p>';
+          '<p class="cutoff-msg">Centro: ' + data.centerLabel + '. Clique num pino para ver o top 10. Clique no mapa para mover o centro. Posição aproximada pela Places API do Google.</p>';
         await renderGeogridMap(result.querySelector(".geogrid-leaflet"), data, async (latlng) => {
           manualCenter = { latitude: latlng.lat, longitude: latlng.lng, label: "Ponto escolhido no mapa" };
           await generate();
