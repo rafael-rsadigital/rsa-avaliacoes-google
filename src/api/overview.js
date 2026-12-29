@@ -96,11 +96,12 @@ export default async function handler(req, res) {
       const reviewer = String(req.body?.reviewer || "cliente").slice(0, 100);
       const stars = Number(req.body?.stars) || 5;
       const comment = String(req.body?.comment || "").slice(0, 2000);
-      const voice = /soriano|íntima chique|intima chique/i.test(business)
+      const voiceProfile = String(req.body?.voiceProfile || "").trim().slice(0, 600);
+      const voice = voiceProfile || (/soriano|íntima chique|intima chique/i.test(business)
         ? "Escreva no feminino, como a dona do negócio."
         : /lc3|bruno/i.test(business)
           ? "Escreva em primeira pessoa, como o dono do negócio."
-          : "Escreva como a equipe do negócio, usando 'agradecemos' e 'nós'.";
+          : "Escreva como a equipe do negócio, usando 'agradecemos' e 'nós'.");
       const prompt = [
         "Você escreve respostas a avaliações do Google para empresas locais brasileiras.",
         "Empresa: " + business,
