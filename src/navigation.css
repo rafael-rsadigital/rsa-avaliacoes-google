@@ -318,3 +318,6 @@ body{background:var(--bg);color:var(--text)}
 .dash-strip strong.is-alert{color:#d64545}
 @media(max-width:800px){.dash-grid{grid-template-columns:1fr 1fr}}
 @media(max-width:480px){.dash-grid{grid-template-columns:1fr}}
+.health-actions{display:flex;gap:6px;flex-wrap:wrap}
+.health-action{display:inline-block;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:#0b5f67;font:600 12px "DM Sans",sans-serif;cursor:pointer;text-decoration:none}
+.health-action:hover{background:#e0f0f2}

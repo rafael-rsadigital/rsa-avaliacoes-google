@@ -191,6 +191,17 @@
   }
 
 
+  function selectLocationByName(name) {
+    const select = document.getElementById("locationSelect");
+    if (!select || !name) return;
+    const list = typeof locations !== "undefined" && Array.isArray(locations) ? locations : [];
+    const index = list.findIndex(loc => loc.name === name);
+    if (index >= 0) {
+      select.value = String(index);
+      select.dispatchEvent(new Event("change"));
+    }
+  }
+
   function renderHealth() {
     placeholder.innerHTML = "";
     const section = document.createElement("div");
@@ -267,7 +278,7 @@
       });
       const table = document.createElement("table");
       table.className = "health-table";
-      table.innerHTML = "<thead><tr><th>Empresa</th><th>Sem postagem</th><th>Próxima</th><th>Sem galeria</th><th>Sem avaliação</th><th>Sem resposta</th></tr></thead>";
+      table.innerHTML = "<thead><tr><th>Empresa</th><th>Sem postagem</th><th>Próxima</th><th>Sem galeria</th><th>Sem avaliação</th><th>Sem resposta</th><th>Ações</th></tr></thead>";
       const body = document.createElement("tbody");
       visible.forEach(row => {
         const tr = document.createElement("tr");
@@ -286,6 +297,19 @@
           td.textContent = value;
           tr.append(td);
         });
+        const actions = document.createElement("td");
+        actions.className = "health-actions";
+        const goReviews = document.createElement("button");
+        goReviews.type = "button"; goReviews.className = "health-action"; goReviews.textContent = "Avaliações";
+        goReviews.addEventListener("click", () => { selectLocationByName(row.name); setView("reviews"); });
+        const goPosts = document.createElement("button");
+        goPosts.type = "button"; goPosts.className = "health-action"; goPosts.textContent = "Postagens";
+        goPosts.addEventListener("click", () => { selectLocationByName(row.name); setView("publications"); });
+        const goPhotos = document.createElement("a");
+        goPhotos.className = "health-action"; goPhotos.textContent = "Fotos";
+        goPhotos.href = "/fotos.html?location=" + encodeURIComponent(row.name || "");
+        actions.append(goReviews, goPosts, goPhotos);
+        tr.append(actions);
         body.append(tr);
       });
       table.append(body);
@@ -1601,6 +1625,7 @@
       if (reviewsSection) reviewsSection.classList.add("nav-section-hidden");
       if (publicationsSection) publicationsSection.classList.add("nav-section-hidden");
     }
+    if (appBox) appBox.classList.toggle("nav-section-hidden", view !== "reviews" && view !== "publications");
     updateCompanySummary();
   }
 
