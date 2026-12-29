@@ -341,3 +341,6 @@ body{background:var(--bg);color:var(--text)}
 .geogrid-pin.is-ok{background:#22c55e}
 .geogrid-pin.is-warn{background:#eab308}
 .geogrid-pin.is-bad{background:#ef4444}
+.geogrid-leaflet{height:520px;border:1px solid var(--line);border-radius:14px;margin-top:14px;overflow:hidden;z-index:0}
+.geogrid-divicon{background:none;border:0}
+.geogrid-divicon .geogrid-pin{width:44px;height:44px;font-size:15px;border:3px solid #fff;box-shadow:0 4px 14px rgba(15,42,67,.35)}

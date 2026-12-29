@@ -191,6 +191,51 @@
   }
 
 
+
+  function loadLeaflet() {
+    if (window.L) return Promise.resolve(window.L);
+    return new Promise((resolve, reject) => {
+      if (!document.querySelector('link[data-leaflet]')) {
+        const css = document.createElement("link");
+        css.rel = "stylesheet";
+        css.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+        css.dataset.leaflet = "1";
+        document.head.appendChild(css);
+      }
+      const script = document.createElement("script");
+      script.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+      script.onload = () => resolve(window.L);
+      script.onerror = () => reject(new Error("Não foi possível carregar o mapa."));
+      document.head.appendChild(script);
+    });
+  }
+
+  async function renderGeogridMap(el, data) {
+    const L = await loadLeaflet();
+    const center = data.points[Math.floor(data.points.length / 2)];
+    const map = L.map(el, { scrollWheelZoom: false }).setView([center.latitude, center.longitude], 13);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap",
+      maxZoom: 19
+    }).addTo(map);
+    const bounds = [];
+    for (const point of data.points) {
+      const kind = !point.rank ? "bad" : point.rank <= 3 ? "ok" : point.rank <= 10 ? "warn" : "bad";
+      const icon = L.divIcon({
+        className: "geogrid-divicon",
+        html: '<div class="geogrid-pin is-' + kind + '">' + (point.rank || "—") + '</div>',
+        iconSize: [44, 44],
+        iconAnchor: [22, 22]
+      });
+      L.marker([point.latitude, point.longitude], { icon })
+        .addTo(map)
+        .bindPopup(point.rank ? "Posição " + point.rank + " para " + data.keyword : "Fora do top 20 para " + data.keyword);
+      bounds.push([point.latitude, point.longitude]);
+    }
+    map.fitBounds(bounds, { padding: [36, 36] });
+    setTimeout(() => map.invalidateSize(), 60);
+  }
+
   function reviewCutoffs() {
     try { return JSON.parse(localStorage.getItem("rsa:reviewCutoffs") || "{}"); } catch { return {}; }
   }
@@ -338,17 +383,14 @@
           const data = await response.json().catch(() => ({}));
           if (!response.ok) throw new Error(data.message || "Não foi possível gerar o mapa.");
           msg.textContent = "";
-          const pins = data.points.map(point => {
-            const kind = !point.rank ? "bad" : point.rank <= 3 ? "ok" : point.rank <= 10 ? "warn" : "bad";
-            return '<div class="geogrid-pin is-' + kind + '" title="Posição ' + (point.rank || "fora do top 20") + '">' + (point.rank || "—") + '</div>';
-          }).join("");
           result.innerHTML =
             '<div class="dash-strip"><div><small>Palavra-chave</small><strong style="font-size:16px">' + data.keyword + '</strong></div>' +
             '<div><small>Top 3</small><strong>' + data.summary.top3 + '/' + data.summary.total + '</strong></div>' +
             '<div><small>Aparece</small><strong>' + data.summary.ranked + '/' + data.summary.total + '</strong></div>' +
             '<div><small>Posição média</small><strong>' + (data.summary.average ?? "—") + '</strong></div></div>' +
-            '<div class="geogrid-map" style="grid-template-columns:repeat(' + data.grid + ',52px)">' + pins + '</div>' +
-            '<p class="cutoff-msg">Centro da grade é a empresa. Posição aproximada pela Places API do Google.</p>';
+            '<div class="geogrid-leaflet"></div>' +
+            '<p class="cutoff-msg">Cada pino é um ponto de busca com a posição da ficha. Verde top 3, amarelo até 10, vermelho fora ou abaixo. Posição aproximada pela Places API do Google.</p>';
+          await renderGeogridMap(result.querySelector(".geogrid-leaflet"), data);
         } catch (error) {
           msg.textContent = error.message;
         } finally {
