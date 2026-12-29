@@ -210,7 +210,7 @@
     });
   }
 
-  async function renderGeogridMap(el, data) {
+  async function renderGeogridMap(el, data, onMapClick) {
     const L = await loadLeaflet();
     const center = data.points[Math.floor(data.points.length / 2)];
     const map = L.map(el, { scrollWheelZoom: false }).setView([center.latitude, center.longitude], 13);
@@ -227,12 +227,16 @@
         iconSize: [44, 44],
         iconAnchor: [22, 22]
       });
+      const topList = (point.top || []).map((item) =>
+        item.rank + "º " + (item.isTarget ? "<strong>" + item.name + "</strong>" : item.name)).join("<br>");
       L.marker([point.latitude, point.longitude], { icon })
         .addTo(map)
-        .bindPopup(point.rank ? "Posição " + point.rank + " para " + data.keyword : "Fora do top 20 para " + data.keyword);
+        .bindPopup("<strong>" + (point.rank ? "Posição " + point.rank : "Fora do top 20") + "</strong> para " + data.keyword +
+          (topList ? "<br><br>" + topList : ""));
       bounds.push([point.latitude, point.longitude]);
     }
     map.fitBounds(bounds, { padding: [36, 36] });
+    if (onMapClick) map.on("click", (event) => onMapClick(event.latlng));
     setTimeout(() => map.invalidateSize(), 60);
   }
 
@@ -355,21 +359,65 @@
     }
 
     function showGeogrid() {
+      let prospect = null;
+      let manualCenter = null;
       content.innerHTML =
-        '<div class="cutoff-box"><p>Mapa de posicionamento por palavra-chave: em cada ponto da grade, a posição da ficha na busca feita daquele lugar. Verde é top 3, amarelo é meio, vermelho é fora do top 20.</p>' +
+        '<div class="cutoff-box"><p>Mapa de posicionamento por palavra-chave. O centro nasce no endereço da empresa; informe outra cidade ou clique no mapa para mover o centro. Clique num pino para ver quem está em 1º, 2º e 3º naquele ponto.</p>' +
         '<input type="text" class="geogrid-keyword companies-search" placeholder="Palavra-chave, ex.: oficina mecânica">' +
         '<select class="geogrid-radius companies-search"><option value="1">Raio 1 km</option><option value="2">Raio 2 km</option><option value="3" selected>Raio 3 km</option><option value="5">Raio 5 km</option><option value="10">Raio 10 km</option></select>' +
         '<select class="geogrid-size companies-search"><option value="3">Grade 3x3</option><option value="5" selected>Grade 5x5</option><option value="7">Grade 7x7</option><option value="9">Grade 9x9</option></select>' +
+        '<input type="text" class="geogrid-center companies-search" placeholder="Centro opcional: cidade ou bairro, ex.: Taubaté SP">' +
         '<button type="button" class="btn primary geogrid-run">Gerar mapa</button>' +
-        '<span class="cutoff-msg geogrid-msg"></span></div>' +
+        '<span class="cutoff-msg geogrid-msg"></span>' +
+        '<input type="text" class="geogrid-prospect companies-search" placeholder="Prospecção: nome da empresa + cidade, ex.: Padaria Sol Guarujá">' +
+        '<button type="button" class="btn secondary geogrid-prospect-search">Buscar empresa</button>' +
+        '<button type="button" class="btn secondary geogrid-prospect-clear" hidden>Voltar para esta empresa</button>' +
+        '<div class="geogrid-prospect-results" style="flex:1 1 100%"></div></div>' +
         '<div class="geogrid-result"></div>';
       const keyword = content.querySelector(".geogrid-keyword");
       const radius = content.querySelector(".geogrid-radius");
       const size = content.querySelector(".geogrid-size");
+      const centerInput = content.querySelector(".geogrid-center");
       const run = content.querySelector(".geogrid-run");
       const msg = content.querySelector(".geogrid-msg");
       const result = content.querySelector(".geogrid-result");
-      run.addEventListener("click", async () => {
+      const prospectInput = content.querySelector(".geogrid-prospect");
+      const prospectSearch = content.querySelector(".geogrid-prospect-search");
+      const prospectClear = content.querySelector(".geogrid-prospect-clear");
+      const prospectResults = content.querySelector(".geogrid-prospect-results");
+      prospectSearch.addEventListener("click", async () => {
+        if (!prospectInput.value.trim()) { msg.textContent = "Informe nome da empresa e cidade."; return; }
+        msg.textContent = "Buscando empresa no Google...";
+        prospectResults.innerHTML = "";
+        try {
+          const response = await fetch("/api/overview", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "prospect-search", query: prospectInput.value.trim() })
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) throw new Error(data.message || "Busca não concluída.");
+          msg.textContent = data.results.length ? "Escolha a empresa certa:" : "Nenhuma empresa encontrada.";
+          prospectResults.innerHTML = data.results.map((item, index) =>
+            '<button type="button" class="btn secondary geogrid-prospect-pick" data-index="' + index + '" style="margin:4px 6px 0 0">' +
+            item.title + (item.address ? " · " + item.address : "") + '</button>').join("");
+          prospectResults.querySelectorAll(".geogrid-prospect-pick").forEach((button) => {
+            button.addEventListener("click", () => {
+              prospect = data.results[Number(button.dataset.index)];
+              manualCenter = null;
+              centerInput.value = "";
+              prospectClear.hidden = false;
+              msg.textContent = "Prospectando: " + prospect.title + ". Informe a palavra-chave e gere o mapa.";
+              prospectResults.innerHTML = "";
+            });
+          });
+        } catch (error) { msg.textContent = error.message; }
+      });
+      prospectClear.addEventListener("click", () => {
+        prospect = null;
+        prospectClear.hidden = true;
+        msg.textContent = "Voltou para " + row.title + ".";
+      });
+      async function generate() {
         if (!keyword.value.trim()) { msg.textContent = "Informe a palavra-chave."; return; }
         run.disabled = true;
         msg.textContent = "Consultando a grade no Google...";
@@ -378,25 +426,35 @@
           const response = await fetch("/api/overview", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action: "geogrid", locationName: row.name, keyword: keyword.value.trim(), radiusKm: Number(radius.value), grid: Number(size.value) })
+            body: JSON.stringify({
+              action: "geogrid", locationName: row.name, prospect,
+              keyword: keyword.value.trim(), radiusKm: Number(radius.value), grid: Number(size.value),
+              center: manualCenter, centerQuery: manualCenter ? "" : centerInput.value.trim()
+            })
           });
           const data = await response.json().catch(() => ({}));
           if (!response.ok) throw new Error(data.message || "Não foi possível gerar o mapa.");
           msg.textContent = "";
           result.innerHTML =
-            '<div class="dash-strip"><div><small>Palavra-chave</small><strong style="font-size:16px">' + data.keyword + '</strong></div>' +
+            '<div class="dash-strip"><div><small>Empresa</small><strong style="font-size:16px">' + data.title + '</strong></div>' +
+            '<div><small>Palavra-chave</small><strong style="font-size:16px">' + data.keyword + '</strong></div>' +
             '<div><small>Top 3</small><strong>' + data.summary.top3 + '/' + data.summary.total + '</strong></div>' +
             '<div><small>Aparece</small><strong>' + data.summary.ranked + '/' + data.summary.total + '</strong></div>' +
             '<div><small>Posição média</small><strong>' + (data.summary.average ?? "—") + '</strong></div></div>' +
             '<div class="geogrid-leaflet"></div>' +
-            '<p class="cutoff-msg">Cada pino é um ponto de busca com a posição da ficha. Verde top 3, amarelo até 10, vermelho fora ou abaixo. Posição aproximada pela Places API do Google.</p>';
-          await renderGeogridMap(result.querySelector(".geogrid-leaflet"), data);
+            '<p class="cutoff-msg">Centro: ' + data.centerLabel + '. Clique num pino para ver 1º, 2º e 3º daquele ponto. Clique no mapa para mover o centro e gerar de novo. Posição aproximada pela Places API do Google.</p>';
+          await renderGeogridMap(result.querySelector(".geogrid-leaflet"), data, async (latlng) => {
+            manualCenter = { latitude: latlng.lat, longitude: latlng.lng, label: "Ponto escolhido no mapa" };
+            centerInput.value = "";
+            await generate();
+          });
         } catch (error) {
           msg.textContent = error.message;
         } finally {
           run.disabled = false;
         }
-      });
+      }
+      run.addEventListener("click", () => { manualCenter = null; generate(); });
     }
     const tabDefs = [
       ["Visão Geral", showOverview],

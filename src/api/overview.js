@@ -2,6 +2,7 @@ import { hasValidSession, listGoogleLocalPosts, listGoogleMedia, listGoogleRevie
 import { listPhotos, listVideos } from "../lib/photos.js";
 
 let overviewCache = { at: 0, value: null };
+const placeNameCache = new Map();
 let healthCache = { at: 0, value: null };
 
 function daysSince(value) {
@@ -89,18 +90,84 @@ export default async function handler(req, res) {
       return res.status(200).json({ ...overviewCache.value, cached: true });
     }
     const { locations, perAccount } = await listLocationsAcrossAccounts(forceRefresh);
-    if (req.body?.action === "geogrid") {
+    if (req.body?.action === "prospect-search" || req.body?.action === "geogrid") {
       const apiKey = process.env.PLACES_API_KEY;
       if (!apiKey) return res.status(400).json({ message: "Falta ativar a Places API e salvar a chave PLACES_API_KEY na Vercel." });
+      const placesSearch = async (textQuery, fieldMask, extra = {}) => {
+        const response = await fetch("https://places.googleapis.com/v1/places:searchText", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Goog-Api-Key": apiKey, "X-Goog-FieldMask": fieldMask },
+          body: JSON.stringify({ textQuery, languageCode: "pt-BR", regionCode: "BR", ...extra })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error?.message || "Places API recusou a busca.");
+        return data.places || [];
+      };
+      if (req.body?.action === "prospect-search") {
+        const query = String(req.body?.query || "").trim();
+        if (!query) return res.status(400).json({ message: "Informe o nome da empresa e a cidade." });
+        const places = await placesSearch(query, "places.id,places.displayName,places.formattedAddress,places.location", { pageSize: 6 });
+        return res.status(200).json({
+          results: places.map((place) => ({
+            placeId: place.id,
+            title: place.displayName?.text || "Empresa",
+            address: place.formattedAddress || "",
+            latitude: place.location?.latitude,
+            longitude: place.location?.longitude
+          }))
+        });
+      }
       const keyword = String(req.body?.keyword || "").trim();
       if (!keyword) return res.status(400).json({ message: "Informe a palavra-chave." });
       const grid = [3, 5, 7, 9].includes(Number(req.body?.grid)) ? Number(req.body.grid) : 5;
       const radiusKm = Math.min(20, Math.max(0.5, Number(req.body?.radiusKm) || 3));
-      const location = locations.find((item) => item.name === req.body?.locationName);
-      if (!location) return res.status(404).json({ message: "Empresa não encontrada." });
-      if (!location.placeId || !location.latlng?.latitude) return res.status(400).json({ message: "Esta ficha não tem Place ID ou coordenadas no Google." });
-      const centerLat = location.latlng.latitude;
-      const centerLng = location.latlng.longitude;
+      let target = null;
+      if (req.body?.prospect?.placeId) {
+        target = {
+          title: String(req.body.prospect.title || "Empresa prospectada"),
+          placeId: String(req.body.prospect.placeId),
+          latitude: Number(req.body.prospect.latitude),
+          longitude: Number(req.body.prospect.longitude)
+        };
+      } else {
+        const location = locations.find((item) => item.name === req.body?.locationName);
+        if (!location) return res.status(404).json({ message: "Empresa não encontrada." });
+        target = {
+          title: location.title,
+          placeId: location.placeId || null,
+          latitude: location.latlng?.latitude,
+          longitude: location.latlng?.longitude
+        };
+        if (!target.placeId || !target.latitude) {
+          const locality = location.address?.locality || "";
+          const found = await placesSearch((location.title + " " + locality).trim(),
+            "places.id,places.displayName,places.formattedAddress,places.location", { pageSize: 5 });
+          const match = found[0];
+          if (match) {
+            target.placeId = target.placeId || match.id;
+            target.latitude = target.latitude || match.location?.latitude;
+            target.longitude = target.longitude || match.location?.longitude;
+          }
+        }
+      }
+      if (!target.placeId || !target.latitude || !target.longitude) {
+        return res.status(400).json({ message: "Não foi possível localizar esta empresa no Google. Informe um centro manual ou busque como prospectada." });
+      }
+      let centerLat = target.latitude;
+      let centerLng = target.longitude;
+      let centerLabel = "Endereço da empresa";
+      if (Number(req.body?.center?.latitude) && Number(req.body?.center?.longitude)) {
+        centerLat = Number(req.body.center.latitude);
+        centerLng = Number(req.body.center.longitude);
+        centerLabel = String(req.body.center.label || "Centro escolhido");
+      } else if (String(req.body?.centerQuery || "").trim()) {
+        const found = await placesSearch(String(req.body.centerQuery).trim(),
+          "places.id,places.displayName,places.formattedAddress,places.location", { pageSize: 1 });
+        if (!found[0]?.location) return res.status(400).json({ message: "Centro não encontrado. Tente cidade e estado." });
+        centerLat = found[0].location.latitude;
+        centerLng = found[0].location.longitude;
+        centerLabel = found[0].formattedAddress || found[0].displayName?.text || String(req.body.centerQuery);
+      }
       const stepKm = grid > 1 ? (radiusKm * 2) / (grid - 1) : 0;
       const points = [];
       for (let rowIndex = 0; rowIndex < grid; rowIndex++) {
@@ -119,33 +186,52 @@ export default async function handler(req, res) {
         while (queue.length) {
           const point = queue.shift();
           try {
-            const response = await fetch("https://places.googleapis.com/v1/places:searchText", {
-              method: "POST",
-              headers: { "Content-Type": "application/json", "X-Goog-Api-Key": apiKey, "X-Goog-FieldMask": "places.id" },
-              body: JSON.stringify({
-                textQuery: keyword,
-                languageCode: "pt-BR",
-                regionCode: "BR",
-                pageSize: 20,
-                locationBias: { circle: { center: { latitude: point.latitude, longitude: point.longitude }, radius: Math.max(500, stepKm * 1000) } }
-              })
+            const places = await placesSearch(keyword, "places.id", {
+              pageSize: 20,
+              locationBias: { circle: { center: { latitude: point.latitude, longitude: point.longitude }, radius: Math.max(500, stepKm * 1000) } }
             });
-            const data = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(data.error?.message || "Places API recusou a busca.");
-            const ids = (data.places || []).map((place) => place.id);
-            const index = ids.indexOf(location.placeId);
+            const ids = places.map((place) => place.id);
+            const index = ids.indexOf(target.placeId);
             point.rank = index >= 0 ? index + 1 : null;
+            point.topIds = ids.slice(0, 10);
           } catch (error) {
             point.rank = null;
+            point.topIds = [];
             point.error = error.message;
           }
         }
       }
       await Promise.all(Array.from({ length: 6 }, geogridWorker));
       points.sort((a, b) => a.row - b.row || a.col - b.col);
+      const competitorIds = [...new Set(points.flatMap((point) => point.topIds.slice(0, 3)))].slice(0, 60);
+      const competitors = {};
+      const detailQueue = [...competitorIds];
+      async function detailWorker() {
+        while (detailQueue.length) {
+          const id = detailQueue.shift();
+          if (placeNameCache.has(id)) { competitors[id] = placeNameCache.get(id); continue; }
+          try {
+            const response = await fetch("https://places.googleapis.com/v1/places/" + encodeURIComponent(id), {
+              headers: { "X-Goog-Api-Key": apiKey, "X-Goog-FieldMask": "id,displayName,formattedAddress" }
+            });
+            const data = await response.json().catch(() => ({}));
+            const name = data.displayName?.text || "Empresa";
+            placeNameCache.set(id, name);
+            competitors[id] = name;
+          } catch {
+            competitors[id] = "Empresa";
+          }
+        }
+      }
+      await Promise.all(Array.from({ length: 6 }, detailWorker));
+      for (const point of points) {
+        point.top = point.topIds.slice(0, 3).map((id, index) => ({ rank: index + 1, name: competitors[id] || "Empresa", isTarget: id === target.placeId }));
+        delete point.topIds;
+      }
       const ranked = points.filter((point) => point.rank);
       return res.status(200).json({
-        keyword, grid, radiusKm, title: location.title,
+        keyword, grid, radiusKm, title: target.title, centerLabel,
+        center: { latitude: centerLat, longitude: centerLng },
         points,
         summary: {
           top3: points.filter((point) => point.rank && point.rank <= 3).length,
