@@ -488,7 +488,7 @@
     controls.className = "health-controls";
     const filter = document.createElement("select");
     filter.className = "companies-search";
-    filter.innerHTML = '<option value="all">Todas as fichas</option><option value="bad">Só com gap</option><option value="warn">Gap e atenção</option><option value="nopost">Sem próxima postagem</option>';
+    filter.innerHTML = '<option value="all">Todas as fichas</option><option value="bad">Só com gap</option><option value="warn">Gap e atenção</option><option value="nopost">Sem próxima postagem</option><option value="hidden">Fichas ocultas</option>';
     const search = document.createElement("input");
     search.type = "search";
     search.className = "companies-search";
