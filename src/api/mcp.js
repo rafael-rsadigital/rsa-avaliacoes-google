@@ -22,6 +22,7 @@ import {
   saveProposal,
   signProposalUpload
 } from "../lib/proposals.js";
+import { getVoiceProfiles } from "../lib/voice.js";
 
 const SERVER = { name: "rsa-digital-avaliacoes", version: "1.4.0" };
 
@@ -244,6 +245,12 @@ const TOOLS = [
       additionalProperties: false
     },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+  },
+  {
+    name: "get_voice_profiles",
+    description: "Lê o tom de voz personalizado de resposta a avaliações salvo na Central, por empresa (locationName, título, preset e detalhes). Consulte ANTES de redigir qualquer resposta a avaliação: singular/plural, masculino/feminino e detalhes como terminar com Deus abençoe estão aqui. Empresa sem perfil usa o padrão simples e natural.",
+    inputSchema: { type: "object", properties: { locationName: { type: "string", description: "Opcional: ficha específica. Sem este campo, retorna todos os perfis salvos." } }, additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
   },
   {
     name: "list_proposals",
@@ -576,6 +583,11 @@ async function callTool(name, args) {
         updatedAt: record.updatedAt
       }))
     });
+  }
+
+  if (name === "get_voice_profiles") {
+    const profiles = await getVoiceProfiles();
+    return toolResult(args.locationName ? { locationName: args.locationName, profile: profiles[args.locationName] || null } : { profiles });
   }
 
   if (name === "get_proposal") {

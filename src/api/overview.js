@@ -1,4 +1,5 @@
 import { hasValidSession, listGoogleLocalPosts, listGoogleMedia, listGoogleReviews, listLocationsAcrossAccounts, safeEqual } from "../lib/google.js";
+import { getVoiceProfiles, saveVoiceProfile } from "../lib/voice.js";
 import { listPhotos, listVideos } from "../lib/photos.js";
 
 let overviewCache = { at: 0, value: null };
@@ -88,6 +89,15 @@ export default async function handler(req, res) {
     }
     if (!req.body?.action && !forceRefresh && !Object.keys(cutoffs).length && overviewCache.value && Date.now() - overviewCache.at < 3 * 60 * 1000) {
       return res.status(200).json({ ...overviewCache.value, cached: true });
+    }
+    if (req.body?.action === "voice-profiles") {
+      return res.status(200).json({ profiles: await getVoiceProfiles() });
+    }
+    if (req.body?.action === "voice-profile-save") {
+      const locationName = String(req.body?.locationName || "");
+      if (!locationName) return res.status(400).json({ message: "Selecione uma empresa." });
+      const profiles = await saveVoiceProfile(locationName, req.body?.profile || {});
+      return res.status(200).json({ profiles });
     }
     if (req.body?.action === "generate-reply") {
       const apiKey = process.env.GEMINI_API_KEY;
