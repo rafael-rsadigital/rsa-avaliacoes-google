@@ -22,7 +22,7 @@ import {
   saveProposal,
   signProposalUpload
 } from "../lib/proposals.js";
-import { getVoiceProfiles } from "../lib/voice.js";
+import { getVoiceProfiles, getHiddenLocations } from "../lib/voice.js";
 
 const SERVER = { name: "rsa-digital-avaliacoes", version: "1.4.0" };
 
@@ -374,12 +374,13 @@ async function callTool(name, args) {
   }
 
   if (name === "list_locations") {
+    const hiddenMap = await getHiddenLocations();
     if (!args.accountKey) {
       const { locations, perAccount } = await listLocationsAcrossAccounts();
       return toolResult({
         count: locations.length,
         accountsChecked: perAccount.length,
-        locations: locations.map(({ accessToken, ...location }) => location)
+        locations: locations.map(({ accessToken, ...location }) => ({ ...location, hidden: Boolean(hiddenMap[location.name]) }))
       });
     }
     const accounts = await selectedAccounts(args.accountKey);
@@ -393,7 +394,7 @@ async function callTool(name, args) {
         accountLabel: account.label
       })));
     }
-    return toolResult({ count: locations.length, accountsChecked: accounts.length, locations });
+    return toolResult({ count: locations.length, accountsChecked: accounts.length, locations: locations.map((location) => ({ ...location, hidden: Boolean(hiddenMap[location.name]) })) });
   }
 
   if (name === "list_unanswered_reviews") {

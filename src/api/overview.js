@@ -1,5 +1,5 @@
 import { hasValidSession, listGoogleLocalPosts, listGoogleMedia, listGoogleReviews, listLocationsAcrossAccounts, safeEqual } from "../lib/google.js";
-import { getVoiceProfiles, saveVoiceProfile } from "../lib/voice.js";
+import { getVoiceProfiles, saveVoiceProfile, getHiddenLocations, saveHiddenLocation } from "../lib/voice.js";
 import { listPhotos, listVideos } from "../lib/photos.js";
 
 let overviewCache = { at: 0, value: null };
@@ -98,6 +98,13 @@ export default async function handler(req, res) {
       if (!locationName) return res.status(400).json({ message: "Selecione uma empresa." });
       const profiles = await saveVoiceProfile(locationName, req.body?.profile || {});
       return res.status(200).json({ profiles });
+    }
+    if (req.body?.action === "hidden-save") {
+      const locationName = String(req.body?.locationName || "");
+      if (!locationName) return res.status(400).json({ message: "Selecione uma empresa." });
+      const hidden = await saveHiddenLocation(locationName, req.body?.hidden === true, req.body?.title);
+      healthCache = { at: 0, value: null }; overviewCache = { at: 0, value: null };
+      return res.status(200).json({ hidden });
     }
     if (req.body?.action === "generate-reply") {
       const apiKey = process.env.GEMINI_API_KEY;
@@ -313,6 +320,8 @@ export default async function handler(req, res) {
     }
     if (req.body?.action === "health") {
       const rows = await buildHealth(locations, cutoffTime);
+      const hiddenMap = await getHiddenLocations();
+      rows.forEach((row) => { row.hidden = Boolean(hiddenMap[row.name]); });
       const movement = { reviews: [0,0,0], posts: [0,0,0], media: [0,0,0] };
       for (const row of rows) for (const key of Object.keys(movement)) row.movement[key].forEach((n, i) => movement[key][i] += n);
       const summary = {
@@ -343,7 +352,8 @@ export default async function handler(req, res) {
       ...(error ? { message: error } : { locations: count }),
       connectedDays: Math.floor((Date.now() - new Date(account.createdAt).getTime()) / 86400000)
     }));
-    const queue = [...locations];
+    const hiddenMap = await getHiddenLocations();
+    const queue = locations.filter((location) => !hiddenMap[location.name]);
     async function worker() {
       while (queue.length) {
         const location = queue.shift();

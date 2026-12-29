@@ -525,6 +525,8 @@
     function draw() {
       const term = search.value.trim().toLowerCase();
       const visible = rows.filter(row => {
+        if (filter.value === "hidden") return row.hidden && (!term || row.title.toLowerCase().includes(term));
+        if (row.hidden) return false;
         if (term && !row.title.toLowerCase().includes(term)) return false;
         if (filter.value === "bad") return row.status === "bad";
         if (filter.value === "warn") return row.status !== "ok";
@@ -532,7 +534,7 @@
         return true;
       });
       const counts = { ok: 0, warn: 0, bad: 0 };
-      rows.forEach(row => counts[row.status]++);
+      rows.filter(row => !row.hidden).forEach(row => counts[row.status]++);
       summary.innerHTML = "";
       [["ok", counts.ok + " em dia"], ["warn", counts.warn + " em atenção"], ["bad", counts.bad + " com gap"]].forEach(([kind, label]) => {
         const chip = document.createElement("span");
@@ -577,7 +579,17 @@
         const goPhotos = document.createElement("a");
         goPhotos.className = "health-action"; goPhotos.textContent = "Fotos";
         goPhotos.href = "/fotos.html?location=" + encodeURIComponent(row.name || "");
-        actions.append(goReviews, goPosts, goPhotos);
+        const goHide = document.createElement("button");
+        goHide.type = "button"; goHide.className = "health-action"; goHide.textContent = row.hidden ? "Mostrar" : "Ocultar";
+        goHide.addEventListener("click", async () => {
+          goHide.disabled = true;
+          try {
+            await fetch("/api/overview", { method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ action: "hidden-save", locationName: row.name, title: row.title, hidden: !row.hidden }) });
+            row.hidden = !row.hidden; draw();
+          } catch { goHide.disabled = false; }
+        });
+        actions.append(goReviews, goPosts, goPhotos, goHide);
         tr.append(actions);
         body.append(tr);
       });
