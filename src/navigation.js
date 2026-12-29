@@ -131,7 +131,7 @@
     if (overviewLoaded) return;
     overviewLoaded = true;
     try {
-      const res = await fetch("/api/overview", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const res = await fetch("/api/overview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cutoffs: reviewCutoffs() }) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.message || "Não foi possível carregar a caixa de entrada.");
       const fmt = value => value ? new Date(value).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
@@ -191,6 +191,15 @@
   }
 
 
+  function reviewCutoffs() {
+    try { return JSON.parse(localStorage.getItem("rsa:reviewCutoffs") || "{}"); } catch { return {}; }
+  }
+  function setReviewCutoff(locationName, date) {
+    const cutoffs = reviewCutoffs();
+    if (date) cutoffs[locationName] = date; else delete cutoffs[locationName];
+    localStorage.setItem("rsa:reviewCutoffs", JSON.stringify(cutoffs));
+  }
+
   function selectLocationByName(name) {
     const select = document.getElementById("locationSelect");
     if (!select || !name) return;
@@ -241,7 +250,24 @@
         '<article class="dash-card"><strong>' + daysLabel(row.lastMediaDays) + '</strong><span>Sem mídia na galeria</span><small>' + row.mediaCount + ' mídias no total</small></article>' +
         '<article class="dash-card"><strong>' + daysLabel(row.lastReviewDays) + '</strong><span>Sem avaliação nova</span><small>' + row.pendingReviews + ' sem resposta</small></article>' +
         '<article class="dash-card"><strong>' + row.postsLive + '</strong><span>Postagens publicadas</span><small>' + row.scheduledCount + ' agendadas</small></article></div>' +
-        '<div class="dash-section-title">Desempenho · últimos 30 dias</div><div class="company-performance">Carregando desempenho...</div>';
+        '<div class="dash-section-title">Desempenho · últimos 30 dias</div><div class="company-performance">Carregando desempenho...</div>' +
+        '<div class="dash-section-title">Corte de backlog de avaliações</div>' +
+        '<div class="cutoff-box"><p>Avaliações sem resposta anteriores a esta data não contam como pendência. Use para backlog antigo que não vale cutucar.</p>' +
+        '<input type="date" class="cutoff-date" value="' + (reviewCutoffs()[row.name] || "") + '">' +
+        '<button type="button" class="btn primary cutoff-save">Salvar corte</button>' +
+        '<button type="button" class="btn secondary cutoff-clear">Limpar</button>' +
+        '<span class="cutoff-msg"></span></div>';
+      const cutoffDate = content.querySelector(".cutoff-date");
+      const cutoffMsg = content.querySelector(".cutoff-msg");
+      content.querySelector(".cutoff-save").addEventListener("click", () => {
+        setReviewCutoff(row.name, cutoffDate.value);
+        cutoffMsg.textContent = cutoffDate.value ? "Corte salvo. Atualize Negócios para recalcular." : "Informe uma data.";
+      });
+      content.querySelector(".cutoff-clear").addEventListener("click", () => {
+        setReviewCutoff(row.name, "");
+        cutoffDate.value = "";
+        cutoffMsg.textContent = "Corte removido.";
+      });
       fetch("/api/google/admin", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -439,7 +465,7 @@
         const response = await fetch("/api/overview", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "health", refresh: Boolean(force) })
+          body: JSON.stringify({ action: "health", refresh: Boolean(force), cutoffs: reviewCutoffs() })
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.message || "Não foi possível carregar a saúde das fichas.");
@@ -591,7 +617,7 @@
     (async () => {
       try {
         message.textContent = "Consultando as fichas de todas as contas…";
-        const response = await fetch("/api/locations", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+        const response = await fetch("/api/locations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cutoffs: reviewCutoffs() }) });
         const result = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(result.message || "Não foi possível carregar as empresas.");
         (result.locations || []).forEach(location => data.push({ ...location, address: location.storefrontAddress || location.address }));

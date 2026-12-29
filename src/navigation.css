@@ -332,3 +332,7 @@ body{background:var(--bg);color:var(--text)}
 .company-tab{padding:9px 15px;border:1px solid var(--line);border-radius:999px;background:#fff;color:#40536a;font:600 13px "DM Sans",sans-serif;cursor:pointer}
 .company-tab.active{background:#e0f0f2;border-color:#bfe3e6;color:#0b5f67}
 .company-performance{font-size:13px;color:var(--muted)}
+.cutoff-box{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.cutoff-box p{flex:1 1 100%;margin:0;font-size:13px;color:var(--muted);line-height:1.55}
+.cutoff-date{border:1px solid #cfdae4;border-radius:9px;padding:11px;color:var(--text);font:14px "DM Sans",sans-serif}
+.cutoff-msg{font-size:12px;color:var(--muted)}

@@ -11,7 +11,7 @@ function daysSince(value) {
   return Math.max(0, Math.floor((Date.now() - time) / 86400000));
 }
 
-async function buildHealth(locations) {
+async function buildHealth(locations, cutoffTime = () => 0) {
   const rows = [];
   const queue = [...locations];
   async function worker() {
@@ -55,7 +55,7 @@ async function buildHealth(locations) {
         const reviews = await listGoogleReviews(token, location, false, 1);
         const dates = reviews.map((review) => review.createTime).filter(Boolean).sort();
         row.lastReviewDays = daysSince(dates[dates.length - 1]);
-        row.pendingReviews = reviews.filter((review) => !review.hasReply).length;
+        row.pendingReviews = reviews.filter((review) => !review.hasReply && new Date(review.createTime).getTime() >= cutoffTime(location.name)).length;
         countMovement(dates, row.movement.reviews);
       } catch {}
       const score = Math.max(row.lastPostDays ?? 999, row.lastMediaDays ?? 999, row.lastReviewDays ?? 999);
@@ -76,15 +76,21 @@ export default async function handler(req, res) {
   }
   try {
     const forceRefresh = req.body?.refresh === true;
-    if (req.body?.action === "health" && !forceRefresh && healthCache.value && Date.now() - healthCache.at < 10 * 60 * 1000) {
+    const cutoffs = req.body?.cutoffs && typeof req.body.cutoffs === "object" ? req.body.cutoffs : {};
+    const cutoffTime = (locationName) => {
+      const value = cutoffs[locationName];
+      const time = value ? new Date(value).getTime() : 0;
+      return time || 0;
+    };
+    if (req.body?.action === "health" && !forceRefresh && !Object.keys(cutoffs).length && healthCache.value && Date.now() - healthCache.at < 10 * 60 * 1000) {
       return res.status(200).json({ ...healthCache.value, cached: true });
     }
-    if (!req.body?.action && !forceRefresh && overviewCache.value && Date.now() - overviewCache.at < 3 * 60 * 1000) {
+    if (!req.body?.action && !forceRefresh && !Object.keys(cutoffs).length && overviewCache.value && Date.now() - overviewCache.at < 3 * 60 * 1000) {
       return res.status(200).json({ ...overviewCache.value, cached: true });
     }
     const { locations, perAccount } = await listLocationsAcrossAccounts(forceRefresh);
     if (req.body?.action === "health") {
-      const rows = await buildHealth(locations);
+      const rows = await buildHealth(locations, cutoffTime);
       const movement = { reviews: [0,0,0], posts: [0,0,0], media: [0,0,0] };
       for (const row of rows) for (const key of Object.keys(movement)) row.movement[key].forEach((n, i) => movement[key][i] += n);
       const summary = {
@@ -123,7 +129,7 @@ export default async function handler(req, res) {
         try {
           const reviews = await listGoogleReviews(token, location, !reportMode);
           if (reportMode) reportRows.push({ title: location.title, reviews });
-          for (const review of reviews) pending.push({ ...review, accountKey: location.accountKey });
+          for (const review of reviews) { if (new Date(review.createTime).getTime() >= cutoffTime(location.name)) pending.push({ ...review, accountKey: location.accountKey }); }
         } catch {}
         try {
           const folder = String(location.name).match(/locations\/([^/]+)$/)?.[1];
