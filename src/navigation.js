@@ -20,6 +20,7 @@
       <div class="app-nav-label">Gestão</div>
       <button class="app-nav-link active" type="button" data-view="overview"><span class="app-nav-icon">⌂</span>Visão geral</button>
       <button class="app-nav-link" type="button" data-view="companies"><span class="app-nav-icon">▦</span>Empresas</button>
+      <button class="app-nav-link" type="button" data-view="health"><span class="app-nav-icon">♥</span>Saúde das fichas</button>
       <button class="app-nav-link" type="button" data-view="reviews"><span class="app-nav-icon">☆</span>Avaliações<span class="app-nav-meta">Ativo</span></button>
       <a class="app-nav-link" href="/fotos.html" style="text-decoration:none"><span class="app-nav-icon">▧</span>Fotos dos clientes</a>
       <button class="app-nav-link" type="button" data-view="publications"><span class="app-nav-icon">▧</span>Publicações<span class="app-nav-meta">Ativo</span></button>
@@ -188,6 +189,140 @@
       address.administrativeArea,
       address.postalCode
     ].filter(Boolean).join(", ") || "Endereço não informado pelo Google";
+  }
+
+
+  function renderHealth() {
+    placeholder.innerHTML = "";
+    const section = document.createElement("div");
+    section.className = "health-panel";
+    const heading = document.createElement("div");
+    heading.className = "companies-heading";
+    const copy = document.createElement("div");
+    const kicker = document.createElement("div");
+    kicker.className = "nav-placeholder-kicker";
+    kicker.textContent = "Postagem, galeria e avaliações";
+    const title = document.createElement("h2");
+    title.textContent = "Saúde das fichas";
+    const intro = document.createElement("p");
+    intro.textContent = "Quantos dias cada ficha está sem postagem de atualização, sem mídia nova na galeria e sem receber avaliação. Vermelho é gap, amarelo é atenção, verde está em dia.";
+    copy.append(kicker, title, intro);
+    heading.append(copy);
+    section.append(heading);
+
+    const controls = document.createElement("div");
+    controls.className = "health-controls";
+    const filter = document.createElement("select");
+    filter.className = "companies-search";
+    filter.innerHTML = '<option value="all">Todas as fichas</option><option value="bad">Só com gap</option><option value="warn">Gap e atenção</option><option value="nopost">Sem próxima postagem</option>';
+    const search = document.createElement("input");
+    search.type = "search";
+    search.className = "companies-search";
+    search.placeholder = "Buscar empresa...";
+    const refresh = document.createElement("button");
+    refresh.type = "button";
+    refresh.className = "btn primary";
+    refresh.textContent = "Atualizar agora";
+    controls.append(filter, search, refresh);
+    section.append(controls);
+
+    const summary = document.createElement("div");
+    summary.className = "health-summary";
+    section.append(summary);
+    const message = document.createElement("div");
+    message.className = "accounts-message";
+    message.setAttribute("aria-live", "polite");
+    section.append(message);
+    const tableWrap = document.createElement("div");
+    tableWrap.className = "health-table-wrap";
+    section.append(tableWrap);
+    placeholder.append(section);
+
+    let rows = [];
+    function daysLabel(days) {
+      if (days === null || days === undefined) return "nunca";
+      if (days === 0) return "hoje";
+      if (days === 1) return "1 dia";
+      return days + " dias";
+    }
+    function draw() {
+      const term = search.value.trim().toLowerCase();
+      const visible = rows.filter(row => {
+        if (term && !row.title.toLowerCase().includes(term)) return false;
+        if (filter.value === "bad") return row.status === "bad";
+        if (filter.value === "warn") return row.status !== "ok";
+        if (filter.value === "nopost") return !row.nextPostAt;
+        return true;
+      });
+      const counts = { ok: 0, warn: 0, bad: 0 };
+      rows.forEach(row => counts[row.status]++);
+      summary.innerHTML = "";
+      [["ok", counts.ok + " em dia"], ["warn", counts.warn + " em atenção"], ["bad", counts.bad + " com gap"]].forEach(([kind, label]) => {
+        const chip = document.createElement("span");
+        chip.className = "health-chip is-" + kind;
+        chip.textContent = label;
+        summary.append(chip);
+      });
+      const table = document.createElement("table");
+      table.className = "health-table";
+      table.innerHTML = "<thead><tr><th>Empresa</th><th>Sem postagem</th><th>Próxima</th><th>Sem galeria</th><th>Sem avaliação</th><th>Sem resposta</th></tr></thead>";
+      const body = document.createElement("tbody");
+      visible.forEach(row => {
+        const tr = document.createElement("tr");
+        const name = document.createElement("td");
+        const dot = document.createElement("span");
+        dot.className = "health-dot is-" + row.status;
+        name.append(dot, document.createTextNode(row.title));
+        tr.append(name);
+        [daysLabel(row.lastPostDays),
+         row.nextPostAt ? new Date(row.nextPostAt).toLocaleDateString("pt-BR") : "—",
+         daysLabel(row.lastMediaDays) + " (" + row.mediaCount + ")",
+         daysLabel(row.lastReviewDays),
+         row.pendingReviews ? String(row.pendingReviews) : "0"
+        ].forEach(value => {
+          const td = document.createElement("td");
+          td.textContent = value;
+          tr.append(td);
+        });
+        body.append(tr);
+      });
+      table.append(body);
+      tableWrap.innerHTML = "";
+      tableWrap.append(table);
+      if (!visible.length) {
+        const empty = document.createElement("div");
+        empty.className = "companies-empty";
+        empty.textContent = "Nenhuma ficha neste filtro.";
+        tableWrap.append(empty);
+      }
+    }
+    async function load(force) {
+      refresh.disabled = true;
+      message.className = "accounts-message";
+      message.textContent = force ? "Consultando todas as fichas no Google, pode levar um minuto..." : "Carregando a saúde das fichas...";
+      try {
+        const response = await fetch("/api/overview", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "health", refresh: Boolean(force) })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.message || "Não foi possível carregar a saúde das fichas.");
+        rows = data.rows || [];
+        message.className = "accounts-message is-success";
+        message.textContent = rows.length + " fichas conferidas" + (data.cached ? " (resultado recente, use Atualizar agora para consultar de novo)." : ".");
+        draw();
+      } catch (error) {
+        message.className = "accounts-message is-error";
+        message.textContent = error.message;
+      } finally {
+        refresh.disabled = false;
+      }
+    }
+    filter.addEventListener("change", draw);
+    search.addEventListener("input", draw);
+    refresh.addEventListener("click", () => load(true));
+    load(false);
   }
 
   function renderCompanies() {
@@ -1426,13 +1561,14 @@
     if (refreshReviewsButton) refreshReviewsButton.classList.toggle("hidden", view !== "reviews");
     sidebar.querySelectorAll("[data-view]").forEach(button => button.classList.toggle("active", button.dataset.view === view));
     dashboard.classList.toggle("nav-section-hidden", view !== "overview");
-    const customViews = new Set(["companies", "accounts", "audit", "reports", "proposals", "create", "claim"]);
+    const customViews = new Set(["companies", "health", "accounts", "audit", "reports", "proposals", "create", "claim"]);
     placeholder.classList.toggle("nav-section-hidden", !descriptions[view] && !customViews.has(view));
     if (descriptions[view]) {
       const item = descriptions[view];
       placeholder.innerHTML = `<div class="nav-placeholder-card"><div class="nav-placeholder-kicker">${item.kicker}</div><h2>${item.title}</h2><p>${item.text}</p><ul class="nav-placeholder-list">${item.items.map(value => "<li>" + value + "</li>").join("")}</ul></div>`;
     }
     if (view === "companies") renderCompanies();
+    if (view === "health") renderHealth();
     if (view === "accounts") renderAccounts();
     if (view === "audit") renderAudit();
     if (view === "reports") renderReports();

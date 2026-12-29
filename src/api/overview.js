@@ -1,5 +1,57 @@
-import { hasValidSession, listGoogleLocalPosts, listGoogleReviews, listLocationsAcrossAccounts, safeEqual } from "../lib/google.js";
+import { hasValidSession, listGoogleLocalPosts, listGoogleMedia, listGoogleReviews, listLocationsAcrossAccounts, safeEqual } from "../lib/google.js";
 import { listPhotos } from "../lib/photos.js";
+
+let overviewCache = { at: 0, value: null };
+let healthCache = { at: 0, value: null };
+
+function daysSince(value) {
+  if (!value) return null;
+  const time = new Date(value).getTime();
+  if (!time) return null;
+  return Math.max(0, Math.floor((Date.now() - time) / 86400000));
+}
+
+async function buildHealth(locations) {
+  const rows = [];
+  const queue = [...locations];
+  async function worker() {
+    while (queue.length) {
+      const location = queue.shift();
+      const token = location.accessToken;
+      const row = { title: location.title, name: location.name, accountLabel: location.accountLabel,
+        lastPostDays: null, nextPostAt: null, scheduledCount: 0,
+        lastMediaDays: null, mediaCount: 0, lastReviewDays: null, pendingReviews: 0 };
+      try {
+        const posts = await listGoogleLocalPosts(token, location.name);
+        const live = posts.filter((post) => post.state === "LIVE")
+          .map((post) => post.scheduledTime || post.createTime).filter(Boolean).sort();
+        row.lastPostDays = daysSince(live[live.length - 1]);
+        const upcoming = posts.filter((post) => ["SCHEDULED", "PROCESSING"].includes(post.state) && post.scheduledTime && new Date(post.scheduledTime).getTime() > Date.now())
+          .map((post) => post.scheduledTime).sort();
+        row.nextPostAt = upcoming[0] || null;
+        row.scheduledCount = upcoming.length;
+      } catch {}
+      try {
+        const media = await listGoogleMedia(token, location.name);
+        row.mediaCount = media.length;
+        const dates = media.map((item) => item.createTime).filter(Boolean).sort();
+        row.lastMediaDays = daysSince(dates[dates.length - 1]);
+      } catch {}
+      try {
+        const reviews = await listGoogleReviews(token, location, false, 1);
+        const dates = reviews.map((review) => review.createTime).filter(Boolean).sort();
+        row.lastReviewDays = daysSince(dates[dates.length - 1]);
+        row.pendingReviews = reviews.filter((review) => !review.hasReply).length;
+      } catch {}
+      const score = Math.max(row.lastPostDays ?? 999, row.lastMediaDays ?? 999, row.lastReviewDays ?? 999);
+      row.status = row.nextPostAt && (row.lastPostDays ?? 999) <= 7 ? "ok" : score <= 14 ? "ok" : score <= 45 ? "warn" : "bad";
+      rows.push(row);
+    }
+  }
+  await Promise.all(Array.from({ length: 8 }, worker));
+  rows.sort((a, b) => (b.lastPostDays ?? 9999) - (a.lastPostDays ?? 9999));
+  return rows;
+}
 
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
@@ -8,7 +60,20 @@ export default async function handler(req, res) {
     return res.status(401).json({ message: "Entre na Central para ver a caixa de entrada." });
   }
   try {
-    const { locations, perAccount } = await listLocationsAcrossAccounts();
+    const forceRefresh = req.body?.refresh === true;
+    if (req.body?.action === "health" && !forceRefresh && healthCache.value && Date.now() - healthCache.at < 10 * 60 * 1000) {
+      return res.status(200).json({ ...healthCache.value, cached: true });
+    }
+    if (!req.body?.action && !forceRefresh && overviewCache.value && Date.now() - overviewCache.at < 3 * 60 * 1000) {
+      return res.status(200).json({ ...overviewCache.value, cached: true });
+    }
+    const { locations, perAccount } = await listLocationsAcrossAccounts(forceRefresh);
+    if (req.body?.action === "health") {
+      const rows = await buildHealth(locations);
+      const value = { rows, locationsCount: locations.length, generatedAt: new Date().toISOString() };
+      healthCache = { at: Date.now(), value };
+      return res.status(200).json(value);
+    }
     const reportMode = req.body?.action === 'report';
     const reportRows = [];
     const pending = [];
@@ -65,7 +130,7 @@ export default async function handler(req, res) {
       }).sort((a,b)=>b.reviews-a.reviews);
       return res.status(200).json({ days, locationsCount, rows, generatedAt: new Date().toISOString() });
     }
-    return res.status(200).json({
+    const overviewValue = {
       locationsCount,
       pendingCount: pending.length,
       pendingRecent: pending.slice(0, 30),
@@ -73,7 +138,9 @@ export default async function handler(req, res) {
       recentPhotos: recentPhotos.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 20),
       health,
       generatedAt: new Date().toISOString()
-    });
+    };
+    overviewCache = { at: Date.now(), value: overviewValue };
+    return res.status(200).json(overviewValue);
   } catch (error) {
     return res.status(500).json({ message: error.message || "Erro ao montar a caixa de entrada." });
   }

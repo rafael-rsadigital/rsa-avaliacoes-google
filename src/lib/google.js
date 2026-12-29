@@ -295,7 +295,11 @@ export async function listGoogleLocations(token) {
 // antiga e conta atual do mesmo gestor). Prefere a conta rotulada
 // "Rafael Principal", depois as contas atualizadas mais recentemente.
 // Contas com refresh token inválido são ignoradas e reportadas em errors.
-export async function listLocationsAcrossAccounts() {
+let locationsCache = { at: 0, value: null };
+export async function listLocationsAcrossAccounts(forceRefresh = false) {
+  if (!forceRefresh && locationsCache.value && Date.now() - locationsCache.at < 5 * 60 * 1000) {
+    return locationsCache.value;
+  }
   const accounts = await listGoogleOAuthAccounts();
   const preference = (account) =>
     account.label === "Rafael Principal" ? 0 : account.id === "primary" ? 2 : 1;
@@ -303,32 +307,42 @@ export async function listLocationsAcrossAccounts() {
     preference(a) - preference(b) ||
     String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt))
   );
-  const seen = new Map();
-  const errors = [];
-  const perAccount = [];
-  for (const account of ordered) {
+  const results = await Promise.all(ordered.map(async (account) => {
     try {
       const token = await getGoogleAccessToken(account.id);
       const accountLocations = await listGoogleLocations(token);
-      perAccount.push({ account, locations: accountLocations.length });
-      for (const location of accountLocations) {
-        const key = String(location.locationId || location.name).match(/(locations\/[^/]+)$/)?.[1] || location.name;
-        if (!seen.has(key)) {
-          seen.set(key, { ...location, accountKey: account.id, accountLabel: account.label, accessToken: token });
-        }
-      }
+      return { account, token, accountLocations };
     } catch (error) {
-      errors.push({ account, message: error.message });
-      perAccount.push({ account, locations: 0, error: error.message });
+      return { account, error: error.message, accountLocations: [] };
+    }
+  }));
+  const seen = new Map();
+  const errors = [];
+  const perAccount = [];
+  for (const { account, token, accountLocations, error } of results) {
+    if (error) {
+      errors.push({ account, message: error });
+      perAccount.push({ account, locations: 0, error });
+      continue;
+    }
+    perAccount.push({ account, locations: accountLocations.length });
+    for (const location of accountLocations) {
+      const key = String(location.locationId || location.name).match(/(locations\/[^/]+)$/)?.[1] || location.name;
+      if (!seen.has(key)) {
+        seen.set(key, { ...location, accountKey: account.id, accountLabel: account.label, accessToken: token });
+      }
     }
   }
-  return { locations: [...seen.values()], errors, perAccount };
+  const value = { locations: [...seen.values()], errors, perAccount };
+  locationsCache = { at: Date.now(), value };
+  return value;
 }
 
-export async function listGoogleReviews(token, location, pendingOnly = true) {
+export async function listGoogleReviews(token, location, pendingOnly = true, maxPages = 0) {
   const locationName = await resolveGoogleLocationName(token, location.name);
   const all = [];
   let pageToken = "";
+  let pages = 0;
   do {
     const url = new URL(GOOGLE_API + "/" + locationName + "/reviews");
     url.searchParams.set("pageSize", "50");
@@ -354,6 +368,7 @@ export async function listGoogleReviews(token, location, pendingOnly = true) {
       });
     }
     pageToken = page.nextPageToken || "";
+    if (maxPages && ++pages >= maxPages) break;
   } while (pageToken);
   return all;
 }
