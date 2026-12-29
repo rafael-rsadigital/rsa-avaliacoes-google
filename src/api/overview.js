@@ -119,7 +119,7 @@ export default async function handler(req, res) {
         "Exemplo de padrão aprovado: \"Wagner, agradecemos pela confiança e pela parceria de tantos anos! É muito importante para nós saber que nosso trabalho é reconhecido pela honestidade e seriedade. Obrigado pela preferência!\"",
         "Responda só com o texto da resposta, sem aspas e sem explicação."
       ].join("\n");
-      const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent", {
+      const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent", {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
         body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.7, maxOutputTokens: 300 } })
