@@ -19,7 +19,7 @@
     <nav class="app-nav" aria-label="Menu principal">
       <div class="app-nav-label">Gestão</div>
       <button class="app-nav-link active" type="button" data-view="overview"><span class="app-nav-icon">⌂</span>Visão geral</button>
-      <button class="app-nav-link" type="button" data-view="health"><span class="app-nav-icon">♥</span>Saúde das fichas</button>
+      <button class="app-nav-link" type="button" data-view="health"><span class="app-nav-icon">♥</span>Negócios</button>
       <button class="app-nav-link" type="button" data-view="reviews"><span class="app-nav-icon">☆</span>Avaliações<span class="app-nav-meta">Ativo</span></button>
       <a class="app-nav-link" href="/fotos.html" style="text-decoration:none"><span class="app-nav-icon">▧</span>Fotos e vídeos</a>
       <button class="app-nav-link" type="button" data-view="publications"><span class="app-nav-icon">▧</span>Publicações<span class="app-nav-meta">Ativo</span></button>
@@ -82,7 +82,7 @@
   dashboard.className = "nav-dashboard";
   dashboard.innerHTML = `
     <div class="nav-dashboard-grid">
-      <article class="nav-dashboard-card"><h3>Envios dos clientes</h3><p id="navCompanySummary">Fotos e vídeos recebidos nos últimos 7 dias.</p><div id="navRecentPhotos"></div><button class="btn secondary" type="button" data-go="health">Saúde das fichas</button></article>
+      <article class="nav-dashboard-card"><h3>Envios dos clientes</h3><p id="navCompanySummary">Fotos e vídeos recebidos nos últimos 7 dias.</p><div id="navRecentPhotos"></div><button class="btn secondary" type="button" data-go="health">Negócios</button></article>
       <article class="nav-dashboard-card"><h3>Avaliações pendentes</h3><p id="navPendingSummary">Carregando pendências de todas as fichas.</p><div id="navPendingList"></div><button class="btn secondary" type="button" data-go="reviews">Abrir avaliações</button></article>
       <article class="nav-dashboard-card"><h3>Postagens agendadas</h3><p id="navScheduledSummary">Carregando a fila de postagens.</p><div id="navScheduledList"></div><button class="btn secondary" type="button" data-go="publications">Abrir publicações</button></article>
       <article class="nav-dashboard-card"><h3>Saúde do sistema</h3><p id="navHealthSummary">Verificando contas e conexões.</p><div id="navHealthList"></div><button class="btn secondary" type="button" data-go="accounts">Gerenciar contas</button></article>
@@ -202,6 +202,110 @@
     }
   }
 
+
+  function renderCompany(row) {
+    placeholder.innerHTML = "";
+    const section = document.createElement("div");
+    section.className = "health-panel";
+    const back = document.createElement("button");
+    back.type = "button";
+    back.className = "health-action";
+    back.textContent = "← Voltar para Negócios";
+    back.addEventListener("click", () => renderHealth());
+    section.append(back);
+
+    const header = document.createElement("div");
+    header.className = "company-header";
+    const avatar = document.createElement("div");
+    avatar.className = "company-avatar";
+    avatar.textContent = (row.title || "?").trim().charAt(0).toUpperCase();
+    const copy = document.createElement("div");
+    const title = document.createElement("h2");
+    title.textContent = row.title;
+    const sub = document.createElement("p");
+    const statusLabel = row.status === "ok" ? "Em dia" : row.status === "warn" ? "Em atenção" : "Com gap";
+    sub.innerHTML = '<span class="health-chip is-' + row.status + '">' + statusLabel + '</span> <span class="company-account">' + (row.accountLabel || "") + '</span>';
+    copy.append(title, sub);
+    header.append(avatar, copy);
+    section.append(header);
+
+    const tabs = document.createElement("div");
+    tabs.className = "company-tabs";
+    const content = document.createElement("div");
+    const daysLabel = days => days === null || days === undefined ? "nunca" : days === 0 ? "hoje" : days === 1 ? "1 dia" : days + " dias";
+
+    function showOverview() {
+      content.innerHTML =
+        '<div class="dash-section-title">Saúde da ficha</div><div class="dash-grid">' +
+        '<article class="dash-card"><strong>' + daysLabel(row.lastPostDays) + '</strong><span>Sem postagem</span><small>' + (row.nextPostAt ? "Próxima em " + new Date(row.nextPostAt).toLocaleDateString("pt-BR") : "Sem próxima agendada") + '</small></article>' +
+        '<article class="dash-card"><strong>' + daysLabel(row.lastMediaDays) + '</strong><span>Sem mídia na galeria</span><small>' + row.mediaCount + ' mídias no total</small></article>' +
+        '<article class="dash-card"><strong>' + daysLabel(row.lastReviewDays) + '</strong><span>Sem avaliação nova</span><small>' + row.pendingReviews + ' sem resposta</small></article>' +
+        '<article class="dash-card"><strong>' + row.postsLive + '</strong><span>Postagens publicadas</span><small>' + row.scheduledCount + ' agendadas</small></article></div>' +
+        '<div class="dash-section-title">Desempenho · últimos 30 dias</div><div class="company-performance">Carregando desempenho...</div>';
+      fetch("/api/google/admin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "performance-report", accountKey: row.accountKey, locationName: row.name, locationId: row.name, title: row.title,
+          startDate: new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10),
+          endDate: new Date().toISOString().slice(0, 10) })
+      }).then(r => r.json()).then(data => {
+        const box = content.querySelector(".company-performance");
+        if (!box) return;
+        const report = data.report || data;
+        const totals = report.totals || report.summary || {};
+        const pick = (...keys) => { for (const k of keys) if (totals[k] !== undefined) return totals[k]; return null; };
+        const views = pick("views", "totalViews", "impressions");
+        const interactions = pick("interactions", "totalInteractions");
+        const calls = pick("calls", "phoneCalls");
+        const routes = pick("routes", "directions", "directionRequests");
+        if (views === null && interactions === null) { box.textContent = "Desempenho disponível na aba Relatórios."; return; }
+        box.innerHTML = '<div class="dash-grid">' +
+          '<article class="dash-card"><strong>' + (views ?? "—") + '</strong><span>Visualizações</span></article>' +
+          '<article class="dash-card"><strong>' + (interactions ?? "—") + '</strong><span>Interações</span></article>' +
+          '<article class="dash-card"><strong>' + (calls ?? "—") + '</strong><span>Ligações</span></article>' +
+          '<article class="dash-card"><strong>' + (routes ?? "—") + '</strong><span>Rotas</span></article></div>';
+      }).catch(() => {
+        const box = content.querySelector(".company-performance");
+        if (box) box.textContent = "Não foi possível carregar o desempenho agora.";
+      });
+    }
+    function showAction(label, text, action) {
+      content.innerHTML = "";
+      const card = document.createElement("div");
+      card.className = "nav-placeholder-card";
+      const h = document.createElement("h2"); h.textContent = label;
+      const p = document.createElement("p"); p.textContent = text;
+      const button = document.createElement("button");
+      button.type = "button"; button.className = "btn primary"; button.textContent = "Abrir " + label.toLowerCase();
+      button.style.marginTop = "14px";
+      button.addEventListener("click", action);
+      card.append(h, p, button);
+      content.append(card);
+    }
+    const tabDefs = [
+      ["Visão Geral", showOverview],
+      ["Avaliações", () => showAction("Avaliações", row.pendingReviews + " avaliação(ões) sem resposta nesta ficha.", () => { selectLocationByName(row.name); setView("reviews"); })],
+      ["Postagens", () => showAction("Postagens", row.scheduledCount + " postagem(ns) agendada(s). Última há " + daysLabel(row.lastPostDays) + ".", () => { selectLocationByName(row.name); setView("publications"); })],
+      ["Galeria", () => showAction("Galeria", row.mediaCount + " mídias na galeria. Última há " + daysLabel(row.lastMediaDays) + ".", () => { location.href = "/fotos.html?location=" + encodeURIComponent(row.name || ""); })],
+      ["Relatório", () => showAction("Relatório", "Desempenho completo com link para o cliente e PDF.", () => setView("reports"))]
+    ];
+    tabDefs.forEach(([label, fn], index) => {
+      const tab = document.createElement("button");
+      tab.type = "button";
+      tab.className = "company-tab" + (index === 0 ? " active" : "");
+      tab.textContent = label;
+      tab.addEventListener("click", () => {
+        tabs.querySelectorAll(".company-tab").forEach(t => t.classList.remove("active"));
+        tab.classList.add("active");
+        fn();
+      });
+      tabs.append(tab);
+    });
+    section.append(tabs, content);
+    placeholder.append(section);
+    showOverview();
+  }
+
   function renderHealth() {
     placeholder.innerHTML = "";
     const section = document.createElement("div");
@@ -211,11 +315,11 @@
     const copy = document.createElement("div");
     const kicker = document.createElement("div");
     kicker.className = "nav-placeholder-kicker";
-    kicker.textContent = "Postagem, galeria e avaliações";
+    kicker.textContent = "Todas as fichas em um só lugar";
     const title = document.createElement("h2");
-    title.textContent = "Saúde das fichas";
+    title.textContent = "Negócios";
     const intro = document.createElement("p");
-    intro.textContent = "Quantos dias cada ficha está sem postagem de atualização, sem mídia nova na galeria e sem receber avaliação. Vermelho é gap, amarelo é atenção, verde está em dia.";
+    intro.textContent = "Clique em uma empresa para abrir o panorama dela. Vermelho é gap, amarelo é atenção, verde está em dia.";
     copy.append(kicker, title, intro);
     heading.append(copy);
     section.append(heading);
@@ -285,7 +389,12 @@
         const name = document.createElement("td");
         const dot = document.createElement("span");
         dot.className = "health-dot is-" + row.status;
-        name.append(dot, document.createTextNode(row.title));
+        const nameButton = document.createElement("button");
+        nameButton.type = "button";
+        nameButton.className = "company-open";
+        nameButton.textContent = row.title;
+        nameButton.addEventListener("click", () => renderCompany(row));
+        name.append(dot, nameButton);
         tr.append(name);
         [daysLabel(row.lastPostDays),
          row.nextPostAt ? new Date(row.nextPostAt).toLocaleDateString("pt-BR") : "—",
@@ -335,6 +444,7 @@
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.message || "Não foi possível carregar a saúde das fichas.");
         rows = data.rows || [];
+        window.__healthRows = rows;
         if (data.movement && data.summary) {
           const card = (label, values) => '<article class="dash-card"><strong>' + values[0] + '</strong><span>' + label + ' hoje</span><small>Semana: ' + values[1] + ' · Mês: ' + values[2] + '</small></article>';
           movementBox.innerHTML =

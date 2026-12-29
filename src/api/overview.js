@@ -18,7 +18,7 @@ async function buildHealth(locations) {
     while (queue.length) {
       const location = queue.shift();
       const token = location.accessToken;
-      const row = { title: location.title, name: location.name, accountLabel: location.accountLabel,
+      const row = { title: location.title, name: location.name, accountKey: location.accountKey, accountLabel: location.accountLabel,
         lastPostDays: null, nextPostAt: null, scheduledCount: 0, postsLive: 0,
         lastMediaDays: null, mediaCount: 0, lastReviewDays: null, pendingReviews: 0,
         movement: { reviews: [0,0,0], posts: [0,0,0], media: [0,0,0] } };

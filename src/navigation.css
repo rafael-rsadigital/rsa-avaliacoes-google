@@ -321,3 +321,14 @@ body{background:var(--bg);color:var(--text)}
 .health-actions{display:flex;gap:6px;flex-wrap:wrap}
 .health-action{display:inline-block;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:#0b5f67;font:600 12px "DM Sans",sans-serif;cursor:pointer;text-decoration:none}
 .health-action:hover{background:#e0f0f2}
+.company-open{background:none;border:0;padding:0;font:600 14px "DM Sans",sans-serif;color:#0b5f67;cursor:pointer;text-align:left}
+.company-open:hover{text-decoration:underline}
+.company-header{display:flex;align-items:center;gap:16px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:20px}
+.company-avatar{width:54px;height:54px;border-radius:50%;background:#e0f0f2;color:#0b5f67;display:grid;place-items:center;font:800 22px Manrope;flex:0 0 auto}
+.company-header h2{font:700 20px Manrope;margin:0 0 7px}
+.company-header p{margin:0;display:flex;align-items:center;gap:10px}
+.company-account{font-size:12px;color:var(--muted)}
+.company-tabs{display:flex;gap:6px;flex-wrap:wrap}
+.company-tab{padding:9px 15px;border:1px solid var(--line);border-radius:999px;background:#fff;color:#40536a;font:600 13px "DM Sans",sans-serif;cursor:pointer}
+.company-tab.active{background:#e0f0f2;border-color:#bfe3e6;color:#0b5f67}
+.company-performance{font-size:13px;color:var(--muted)}
