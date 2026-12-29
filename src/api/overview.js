@@ -46,7 +46,7 @@ async function buildHealth(locations, cutoffTime = () => 0) {
         row.scheduledCount = upcoming.length;
       } catch {}
       try {
-        const media = await listGoogleMedia(token, location.name);
+        const media = await listGoogleMedia(token, location.name, 1);
         row.mediaCount = media.length;
         const dates = media.map((item) => item.createTime).filter(Boolean).sort();
         row.lastMediaDays = daysSince(dates[dates.length - 1]);
@@ -64,7 +64,7 @@ async function buildHealth(locations, cutoffTime = () => 0) {
       rows.push(row);
     }
   }
-  await Promise.all(Array.from({ length: 8 }, worker));
+  await Promise.all(Array.from({ length: 12 }, worker));
   rows.sort((a, b) => (b.lastPostDays ?? 9999) - (a.lastPostDays ?? 9999));
   return rows;
 }
@@ -282,7 +282,7 @@ export default async function handler(req, res) {
         const location = queue.shift();
         const token = location.accessToken;
         try {
-          const reviews = await listGoogleReviews(token, location, !reportMode);
+          const reviews = await listGoogleReviews(token, location, !reportMode, reportMode ? 0 : 2);
           if (reportMode) reportRows.push({ title: location.title, reviews });
           for (const review of reviews) { if (new Date(review.createTime).getTime() >= cutoffTime(location.name)) pending.push({ ...review, accountKey: location.accountKey }); }
         } catch {}
@@ -309,7 +309,7 @@ export default async function handler(req, res) {
         } catch {}
       }
     }
-    await Promise.all(Array.from({ length: 6 }, worker));
+    await Promise.all(Array.from({ length: 10 }, worker));
     pending.sort((a, b) => String(b.createTime).localeCompare(String(a.createTime)));
     scheduled.sort((a, b) => String(a.scheduledTime).localeCompare(String(b.scheduledTime)));
     if (reportMode) {

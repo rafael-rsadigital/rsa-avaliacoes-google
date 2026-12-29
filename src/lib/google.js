@@ -388,9 +388,10 @@ export async function publishGoogleReply(token, reviewName, comment) {
   return { reviewName, status: "published" };
 }
 
-export async function listGoogleMedia(token, locationName) {
+export async function listGoogleMedia(token, locationName, maxPages = 0) {
   const media = [];
   let pageToken = "";
+  let pages = 0;
   do {
     const url = new URL(GOOGLE_API + "/" + locationName + "/media");
     url.searchParams.set("pageSize", "100");
@@ -409,6 +410,7 @@ export async function listGoogleMedia(token, locationName) {
       });
     }
     pageToken = page.nextPageToken || "";
+    if (maxPages && ++pages >= maxPages) break;
   } while (pageToken);
   return media;
 }

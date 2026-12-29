@@ -370,10 +370,7 @@
         '<input type="text" class="geogrid-center companies-search" placeholder="Centro opcional: cidade ou bairro, ex.: Taubaté SP">' +
         '<button type="button" class="btn primary geogrid-run">Gerar mapa</button>' +
         '<span class="cutoff-msg geogrid-msg"></span>' +
-        '<input type="text" class="geogrid-prospect companies-search" placeholder="Prospecção: nome da empresa + cidade, ex.: Padaria Sol Guarujá">' +
-        '<button type="button" class="btn secondary geogrid-prospect-search">Buscar empresa</button>' +
-        '<button type="button" class="btn secondary geogrid-prospect-clear" hidden>Voltar para esta empresa</button>' +
-        '<div class="geogrid-prospect-results" style="flex:1 1 100%"></div></div>' +
+        '</div>' +
         '<div class="geogrid-result"></div>';
       const keyword = content.querySelector(".geogrid-keyword");
       const radius = content.querySelector(".geogrid-radius");
@@ -382,42 +379,6 @@
       const run = content.querySelector(".geogrid-run");
       const msg = content.querySelector(".geogrid-msg");
       const result = content.querySelector(".geogrid-result");
-      const prospectInput = content.querySelector(".geogrid-prospect");
-      const prospectSearch = content.querySelector(".geogrid-prospect-search");
-      const prospectClear = content.querySelector(".geogrid-prospect-clear");
-      const prospectResults = content.querySelector(".geogrid-prospect-results");
-      prospectSearch.addEventListener("click", async () => {
-        if (!prospectInput.value.trim()) { msg.textContent = "Informe nome da empresa e cidade."; return; }
-        msg.textContent = "Buscando empresa no Google...";
-        prospectResults.innerHTML = "";
-        try {
-          const response = await fetch("/api/overview", {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action: "prospect-search", query: prospectInput.value.trim() })
-          });
-          const data = await response.json().catch(() => ({}));
-          if (!response.ok) throw new Error(data.message || "Busca não concluída.");
-          msg.textContent = data.results.length ? "Escolha a empresa certa:" : "Nenhuma empresa encontrada.";
-          prospectResults.innerHTML = data.results.map((item, index) =>
-            '<button type="button" class="btn secondary geogrid-prospect-pick" data-index="' + index + '" style="margin:4px 6px 0 0">' +
-            item.title + (item.address ? " · " + item.address : "") + '</button>').join("");
-          prospectResults.querySelectorAll(".geogrid-prospect-pick").forEach((button) => {
-            button.addEventListener("click", () => {
-              prospect = data.results[Number(button.dataset.index)];
-              manualCenter = null;
-              centerInput.value = "";
-              prospectClear.hidden = false;
-              msg.textContent = "Prospectando: " + prospect.title + ". Informe a palavra-chave e gere o mapa.";
-              prospectResults.innerHTML = "";
-            });
-          });
-        } catch (error) { msg.textContent = error.message; }
-      });
-      prospectClear.addEventListener("click", () => {
-        prospect = null;
-        prospectClear.hidden = true;
-        msg.textContent = "Voltou para " + row.title + ".";
-      });
       async function generate() {
         if (!keyword.value.trim()) { msg.textContent = "Informe a palavra-chave."; return; }
         run.disabled = true;
@@ -428,7 +389,7 @@
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
-              action: "geogrid", locationName: row.name, prospect,
+              action: "geogrid", locationName: row.name,
               keyword: keyword.value.trim(), radiusKm: Number(radius.value), grid: Number(size.value),
               center: manualCenter, centerQuery: manualCenter ? "" : centerInput.value.trim()
             })
@@ -1963,7 +1924,7 @@
     if (refreshReviewsButton) refreshReviewsButton.classList.toggle("hidden", view !== "reviews");
     sidebar.querySelectorAll("[data-view]").forEach(button => button.classList.toggle("active", button.dataset.view === view));
     dashboard.classList.toggle("nav-section-hidden", view !== "overview");
-    const customViews = new Set(["companies", "health", "accounts", "audit", "reports", "proposals", "create", "claim"]);
+    const customViews = new Set(["companies", "health", "accounts", "audit", "reports", "proposals", "create", "claim", "prospecting"]);
     placeholder.classList.toggle("nav-section-hidden", !descriptions[view] && !customViews.has(view));
     if (descriptions[view]) {
       const item = descriptions[view];
