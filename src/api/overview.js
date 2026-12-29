@@ -204,7 +204,7 @@ export default async function handler(req, res) {
       }
       await Promise.all(Array.from({ length: 6 }, geogridWorker));
       points.sort((a, b) => a.row - b.row || a.col - b.col);
-      const competitorIds = [...new Set(points.flatMap((point) => point.topIds.slice(0, 3)))].slice(0, 60);
+      const competitorIds = [...new Set(points.flatMap((point) => point.topIds.slice(0, 10)))].slice(0, 140);
       const competitors = {};
       const detailQueue = [...competitorIds];
       async function detailWorker() {
@@ -226,14 +226,29 @@ export default async function handler(req, res) {
       }
       await Promise.all(Array.from({ length: 6 }, detailWorker));
       for (const point of points) {
-        point.top = point.topIds.slice(0, 3).map((id, index) => ({ rank: index + 1, name: competitors[id] || "Empresa", isTarget: id === target.placeId }));
+        point.top = point.topIds.slice(0, 10).map((id, index) => ({ rank: index + 1, name: competitors[id] || "Empresa", isTarget: id === target.placeId }));
         delete point.topIds;
       }
+      const competitorMap = new Map();
+      for (const point of points) {
+        for (const item of point.top.slice(0, 3)) {
+          const entry = competitorMap.get(item.name) || { name: item.name, isTarget: item.isTarget, top3: 0, first: 0, rankSum: 0 };
+          entry.top3++;
+          if (item.rank === 1) entry.first++;
+          entry.rankSum += item.rank;
+          competitorMap.set(item.name, entry);
+        }
+      }
+      const competitorList = [...competitorMap.values()]
+        .map((entry) => ({ ...entry, average: +(entry.rankSum / entry.top3).toFixed(1), rankSum: undefined }))
+        .sort((a, b) => b.top3 - a.top3 || b.first - a.first || a.average - b.average)
+        .slice(0, 15);
       const ranked = points.filter((point) => point.rank);
       return res.status(200).json({
         keyword, grid, radiusKm, title: target.title, centerLabel,
         warning: target.isServiceArea ? "Empresa de área de atendimento sem endereço público: a Places API do Google não retorna esse tipo de ficha nos resultados, então a posição dela neste mapa não é confiável. Os concorrentes mostrados são reais." : null,
         center: { latitude: centerLat, longitude: centerLng },
+        competitors: competitorList,
         points,
         summary: {
           top3: points.filter((point) => point.rank && point.rank <= 3).length,
