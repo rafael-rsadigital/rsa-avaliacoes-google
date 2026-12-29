@@ -225,6 +225,9 @@
     controls.append(filter, search, refresh);
     section.append(controls);
 
+    const movementBox = document.createElement("div");
+    movementBox.className = "dash-movement";
+    section.append(movementBox);
     const summary = document.createElement("div");
     summary.className = "health-summary";
     section.append(summary);
@@ -308,6 +311,20 @@
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.message || "Não foi possível carregar a saúde das fichas.");
         rows = data.rows || [];
+        if (data.movement && data.summary) {
+          const card = (label, values) => '<article class="dash-card"><strong>' + values[0] + '</strong><span>' + label + ' hoje</span><small>Semana: ' + values[1] + ' · Mês: ' + values[2] + '</small></article>';
+          movementBox.innerHTML =
+            '<div class="dash-section-title">Movimento do período</div><div class="dash-grid">' +
+            card("Avaliações", data.movement.reviews) + card("Postagens", data.movement.posts) + card("Mídias", data.movement.media) +
+            '<article class="dash-card"><strong>' + data.summary.scheduled + '</strong><span>Postagens agendadas</span><small>Na fila das fichas</small></article></div>' +
+            '<div class="dash-section-title">Resumo da operação</div><div class="dash-strip">' +
+            '<div><small>Total de fichas</small><strong>' + data.summary.locations + '</strong></div>' +
+            '<div><small>Postagens publicadas</small><strong>' + data.summary.postsLive + '</strong></div>' +
+            '<div><small>Mídias na galeria</small><strong>' + data.summary.media + '</strong></div>' +
+            '<div><small>Sem resposta</small><strong class="is-alert">' + data.summary.pendingReviews + '</strong></div>' +
+            '<div><small>Sem postagem há +7d</small><strong class="is-alert">' + data.summary.inactive.posts + '</strong></div>' +
+            '<div><small>Sem galeria há +7d</small><strong class="is-alert">' + data.summary.inactive.media + '</strong></div></div>';
+        }
         message.className = "accounts-message is-success";
         message.textContent = rows.length + " fichas conferidas" + (data.cached ? " (resultado recente, use Atualizar agora para consultar de novo)." : ".");
         draw();

@@ -19,13 +19,26 @@ async function buildHealth(locations) {
       const location = queue.shift();
       const token = location.accessToken;
       const row = { title: location.title, name: location.name, accountLabel: location.accountLabel,
-        lastPostDays: null, nextPostAt: null, scheduledCount: 0,
-        lastMediaDays: null, mediaCount: 0, lastReviewDays: null, pendingReviews: 0 };
+        lastPostDays: null, nextPostAt: null, scheduledCount: 0, postsLive: 0,
+        lastMediaDays: null, mediaCount: 0, lastReviewDays: null, pendingReviews: 0,
+        movement: { reviews: [0,0,0], posts: [0,0,0], media: [0,0,0] } };
+      const countMovement = (dates, bucket) => {
+        const now = Date.now();
+        for (const value of dates) {
+          const time = new Date(value).getTime();
+          if (!time) continue;
+          if (now - time < 86400000) bucket[0]++;
+          if (now - time < 7 * 86400000) bucket[1]++;
+          if (now - time < 30 * 86400000) bucket[2]++;
+        }
+      };
       try {
         const posts = await listGoogleLocalPosts(token, location.name);
         const live = posts.filter((post) => post.state === "LIVE")
           .map((post) => post.scheduledTime || post.createTime).filter(Boolean).sort();
         row.lastPostDays = daysSince(live[live.length - 1]);
+        row.postsLive = live.length;
+        countMovement(live, row.movement.posts);
         const upcoming = posts.filter((post) => ["SCHEDULED", "PROCESSING"].includes(post.state) && post.scheduledTime && new Date(post.scheduledTime).getTime() > Date.now())
           .map((post) => post.scheduledTime).sort();
         row.nextPostAt = upcoming[0] || null;
@@ -36,12 +49,14 @@ async function buildHealth(locations) {
         row.mediaCount = media.length;
         const dates = media.map((item) => item.createTime).filter(Boolean).sort();
         row.lastMediaDays = daysSince(dates[dates.length - 1]);
+        countMovement(dates, row.movement.media);
       } catch {}
       try {
         const reviews = await listGoogleReviews(token, location, false, 1);
         const dates = reviews.map((review) => review.createTime).filter(Boolean).sort();
         row.lastReviewDays = daysSince(dates[dates.length - 1]);
         row.pendingReviews = reviews.filter((review) => !review.hasReply).length;
+        countMovement(dates, row.movement.reviews);
       } catch {}
       const score = Math.max(row.lastPostDays ?? 999, row.lastMediaDays ?? 999, row.lastReviewDays ?? 999);
       row.status = row.nextPostAt && (row.lastPostDays ?? 999) <= 7 ? "ok" : score <= 14 ? "ok" : score <= 45 ? "warn" : "bad";
@@ -70,7 +85,21 @@ export default async function handler(req, res) {
     const { locations, perAccount } = await listLocationsAcrossAccounts(forceRefresh);
     if (req.body?.action === "health") {
       const rows = await buildHealth(locations);
-      const value = { rows, locationsCount: locations.length, generatedAt: new Date().toISOString() };
+      const movement = { reviews: [0,0,0], posts: [0,0,0], media: [0,0,0] };
+      for (const row of rows) for (const key of Object.keys(movement)) row.movement[key].forEach((n, i) => movement[key][i] += n);
+      const summary = {
+        locations: rows.length,
+        postsLive: rows.reduce((sum, row) => sum + row.postsLive, 0),
+        media: rows.reduce((sum, row) => sum + row.mediaCount, 0),
+        pendingReviews: rows.reduce((sum, row) => sum + row.pendingReviews, 0),
+        scheduled: rows.reduce((sum, row) => sum + row.scheduledCount, 0),
+        inactive: {
+          posts: rows.filter((row) => (row.lastPostDays ?? 999) > 7).length,
+          media: rows.filter((row) => (row.lastMediaDays ?? 999) > 7).length,
+          reviews: rows.filter((row) => (row.lastReviewDays ?? 999) > 7).length
+        }
+      };
+      const value = { rows, locationsCount: locations.length, movement, summary, generatedAt: new Date().toISOString() };
       healthCache = { at: Date.now(), value };
       return res.status(200).json(value);
     }
