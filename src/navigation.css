@@ -237,3 +237,14 @@
 .health-dot.is-ok{background:#22c55e}
 .health-dot.is-warn{background:#eab308}
 .health-dot.is-bad{background:#ef4444}
+
+/* Mobile: saúde das fichas em cartão */
+@media (max-width: 700px) {
+  .health-table { min-width: 0; }
+  .health-table thead { display: none; }
+  .health-table, .health-table tbody, .health-table tr, .health-table td { display: block; width: 100%; }
+  .health-table tr { padding: 10px 0; border-bottom: 1px solid rgba(38,58,82,.55); }
+  .health-table td { border-bottom: 0; padding: 3px 14px; white-space: normal; }
+  .health-table td:first-child { font-size: 15px; padding-bottom: 6px; }
+  .health-controls .companies-search { min-width: 100%; }
+}

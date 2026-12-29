@@ -19,15 +19,13 @@
     <nav class="app-nav" aria-label="Menu principal">
       <div class="app-nav-label">Gestão</div>
       <button class="app-nav-link active" type="button" data-view="overview"><span class="app-nav-icon">⌂</span>Visão geral</button>
-      <button class="app-nav-link" type="button" data-view="companies"><span class="app-nav-icon">▦</span>Empresas</button>
       <button class="app-nav-link" type="button" data-view="health"><span class="app-nav-icon">♥</span>Saúde das fichas</button>
       <button class="app-nav-link" type="button" data-view="reviews"><span class="app-nav-icon">☆</span>Avaliações<span class="app-nav-meta">Ativo</span></button>
-      <a class="app-nav-link" href="/fotos.html" style="text-decoration:none"><span class="app-nav-icon">▧</span>Fotos dos clientes</a>
+      <a class="app-nav-link" href="/fotos.html" style="text-decoration:none"><span class="app-nav-icon">▧</span>Fotos e vídeos</a>
       <button class="app-nav-link" type="button" data-view="publications"><span class="app-nav-icon">▧</span>Publicações<span class="app-nav-meta">Ativo</span></button>
       <div class="app-nav-label">Inteligência</div>
       <button class="app-nav-link" type="button" data-view="reports"><span class="app-nav-icon">▥</span>Relatórios</button>
       <button class="app-nav-link" type="button" data-view="proposals"><span class="app-nav-icon">▤</span>Propostas</button>
-      <button class="app-nav-link" type="button" data-view="audit"><span class="app-nav-icon">✓</span>Auditoria e SEO</button>
       <div class="app-nav-label">Configuração</div>
       <button class="app-nav-link" type="button" data-view="claim"><span class="app-nav-icon">⚑</span>Reivindicar acesso</button>
       <button class="app-nav-link" type="button" data-view="create"><span class="app-nav-icon">＋</span>Criar empresa</button>
@@ -84,7 +82,7 @@
   dashboard.className = "nav-dashboard";
   dashboard.innerHTML = `
     <div class="nav-dashboard-grid">
-      <article class="nav-dashboard-card"><h3>Empresas</h3><p id="navCompanySummary">Conecte uma conta Google para carregar as fichas disponíveis.</p><div id="navRecentPhotos"></div><button class="btn secondary" type="button" data-go="companies">Ver empresas</button></article>
+      <article class="nav-dashboard-card"><h3>Envios dos clientes</h3><p id="navCompanySummary">Fotos e vídeos recebidos nos últimos 7 dias.</p><div id="navRecentPhotos"></div><button class="btn secondary" type="button" data-go="health">Saúde das fichas</button></article>
       <article class="nav-dashboard-card"><h3>Avaliações pendentes</h3><p id="navPendingSummary">Carregando pendências de todas as fichas.</p><div id="navPendingList"></div><button class="btn secondary" type="button" data-go="reviews">Abrir avaliações</button></article>
       <article class="nav-dashboard-card"><h3>Postagens agendadas</h3><p id="navScheduledSummary">Carregando a fila de postagens.</p><div id="navScheduledList"></div><button class="btn secondary" type="button" data-go="publications">Abrir publicações</button></article>
       <article class="nav-dashboard-card"><h3>Saúde do sistema</h3><p id="navHealthSummary">Verificando contas e conexões.</p><div id="navHealthList"></div><button class="btn secondary" type="button" data-go="accounts">Gerenciar contas</button></article>
@@ -158,10 +156,13 @@
         '<p style="margin:8px 0"><strong>' + (h.label || "") + '</strong><br><span>' + (h.status === "connected" ? h.locations + " ficha(s), conectada há " + h.connectedDays + " dia(s)." : (h.message || "Erro de conexão.")) + '</span></p>').join("");
       const recentBox = document.getElementById("navRecentPhotos");
       if (recentBox) {
-        const recent = data.recentPhotos || [];
-        recentBox.innerHTML = recent.length
-          ? '<p style="margin:10px 0 4px"><strong>Fotos recém-enviadas pelos clientes</strong></p>' + recent.slice(0, 6).map(p => '<p style="margin:6px 0">' + (p.businessName || "") + ' · ' + fmt(p.createdAt) + '<br><span>' + (p.name || "") + '</span></p>').join("") + '<p><a href="/fotos.html">Ver fotos dos clientes</a></p>'
-          : "";
+        const uploads = data.recentUploads || [];
+        recentBox.innerHTML = uploads.length
+          ? uploads.map(u => {
+              const day = new Date(u.day + "T12:00:00").toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+              return '<p style="margin:8px 0"><a href="/fotos.html?location=' + encodeURIComponent(u.locationName || "") + '"><strong>' + (u.businessName || "") + '</strong></a> · ' + day + ' · ' + u.count + (u.count === 1 ? " arquivo" : " arquivos") + '</p>';
+            }).join("")
+          : "<p>Nenhum envio nos últimos 7 dias.</p>";
       }
       const badge = sidebar.querySelector('[data-view="reviews"] .app-nav-meta');
       if (badge) badge.textContent = data.pendingCount ? String(data.pendingCount) : "Ativo";
@@ -175,9 +176,7 @@
     const summary = document.getElementById("navCompanySummary");
     if (!summary) return;
     const count = typeof locations !== "undefined" && Array.isArray(locations) ? locations.length : 0;
-    summary.textContent = count
-      ? count + " ficha(s) carregada(s) nesta sessão. Use o seletor de empresa para escolher a ficha."
-      : "Conecte uma conta Google para carregar as fichas disponíveis.";
+    summary.textContent = "Fotos e vídeos recebidos nos últimos 7 dias, agrupados por empresa.";
   }
 
   function formatAddress(address) {

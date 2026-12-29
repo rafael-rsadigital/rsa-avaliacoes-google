@@ -1,5 +1,5 @@
 import { hasValidSession, listGoogleLocalPosts, listGoogleMedia, listGoogleReviews, listLocationsAcrossAccounts, safeEqual } from "../lib/google.js";
-import { listPhotos } from "../lib/photos.js";
+import { listPhotos, listVideos } from "../lib/photos.js";
 
 let overviewCache = { at: 0, value: null };
 let healthCache = { at: 0, value: null };
@@ -99,10 +99,14 @@ export default async function handler(req, res) {
         try {
           const folder = String(location.name).match(/locations\/([^/]+)$/)?.[1];
           if (folder) {
-            const photos = await listPhotos(folder);
             const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+            const photos = await listPhotos(folder);
             for (const photo of photos) {
-              if (new Date(photo.createdAt).getTime() >= weekAgo) recentPhotos.push({ ...photo, businessName: location.title });
+              if (new Date(photo.createdAt).getTime() >= weekAgo) recentPhotos.push({ ...photo, kind: "photo", businessName: location.title, locationName: location.name });
+            }
+            const videos = await listVideos(folder).catch(() => []);
+            for (const video of videos) {
+              if (new Date(video.createdAt).getTime() >= weekAgo) recentPhotos.push({ ...video, kind: "video", businessName: location.title, locationName: location.name });
             }
           }
         } catch {}
@@ -136,6 +140,18 @@ export default async function handler(req, res) {
       pendingRecent: pending.slice(0, 30),
       scheduled: scheduled.slice(0, 30),
       recentPhotos: recentPhotos.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 20),
+      recentUploads: (() => {
+        const groups = new Map();
+        for (const item of recentPhotos) {
+          const day = String(item.createdAt || "").slice(0, 10);
+          const key = item.locationName + "|" + day;
+          if (!groups.has(key)) groups.set(key, { businessName: item.businessName, locationName: item.locationName, day, count: 0, latestAt: item.createdAt });
+          const group = groups.get(key);
+          group.count++;
+          if (String(item.createdAt) > String(group.latestAt)) group.latestAt = item.createdAt;
+        }
+        return [...groups.values()].sort((a, b) => String(b.latestAt).localeCompare(String(a.latestAt)));
+      })(),
       health,
       generatedAt: new Date().toISOString()
     };
