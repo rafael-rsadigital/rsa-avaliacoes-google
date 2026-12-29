@@ -106,6 +106,38 @@ export default async function handler(req, res) {
       healthCache = { at: 0, value: null }; overviewCache = { at: 0, value: null };
       return res.status(200).json({ hidden });
     }
+    if (req.body?.action === "generate-post") {
+      const apiKey = process.env.GEMINI_API_KEY;
+      if (!apiKey) return res.status(400).json({ message: "Falta salvar a chave GEMINI_API_KEY na Vercel e fazer redeploy." });
+      const business = String(req.body?.business || "").slice(0, 200);
+      const topic = String(req.body?.topic || "").slice(0, 500);
+      const draft = String(req.body?.draft || "").slice(0, 1500);
+      if (!topic && !draft) return res.status(400).json({ message: "Escreva o tema ou um rascunho para gerar o texto." });
+      const prompt = [
+        "Você escreve postagens de atualização do Perfil da Empresa no Google para empresas locais brasileiras.",
+        "Empresa: " + business,
+        topic ? "Tema/serviço da postagem: " + topic : "",
+        draft ? "Rascunho do gestor para aproveitar e melhorar: \"" + draft + "\"" : "",
+        "Regras obrigatórias:",
+        "- Texto otimizado para SEO local e GEO: inclua naturalmente o serviço principal e a cidade/bairro se forem conhecidos pelo nome da empresa ou pelo tema. Não invente cidade, endereço, telefone, preço ou promoção.",
+        "- Aproveite bem o espaço: entre 600 e 1.200 caracteres, em 2 ou 3 parágrafos curtos.",
+        "- Tom simples e natural, como o dono escreveria. Sem cara de IA, sem frases genéricas de efeito, sem 'descubra', 'não perca', 'venha conferir' em excesso.",
+        "- Sem hashtag, sem emoji, sem travessão, sem asteriscos.",
+        "- Feche com um convite simples para chamar no WhatsApp ou pedir orçamento, sem inventar número.",
+        "- Não prometa resultado, prazo ou preço que não foi informado.",
+        "Responda só com o texto da postagem, sem título, sem aspas e sem explicação."
+      ].filter(Boolean).join("\n");
+      const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.7, maxOutputTokens: 700 } })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) return res.status(502).json({ message: data.error?.message || "O Gemini recusou a geração." });
+      const text = (data.candidates?.[0]?.content?.parts || []).map((part) => part.text || "").join("").trim().replace(/^"|"$/g, "").slice(0, 1500);
+      if (!text) return res.status(502).json({ message: "O Gemini não devolveu texto. Tente de novo." });
+      return res.status(200).json({ post: text });
+    }
     if (req.body?.action === "generate-reply") {
       const apiKey = process.env.GEMINI_API_KEY;
       if (!apiKey) return res.status(400).json({ message: "Falta salvar a chave GEMINI_API_KEY na Vercel e fazer redeploy." });

@@ -71,6 +71,7 @@
 </select>
 </div>
 <div id="postFields" class="hidden">
+<div class="field"><label for="pubTopic">Tema da postagem (para gerar com IA)</label><div style="display:flex;gap:8px;flex-wrap:wrap"><input id="pubTopic" type="text" placeholder="Ex.: troca de óleo em São José dos Campos, foto do carro na rampa" style="flex:1;min-width:240px"><button class="btn secondary" id="genPostBtn" type="button">Gerar texto com SEO</button></div><span class="pub-help">Usa o tema e, se houver, o rascunho abaixo. Você revisa antes de publicar.</span></div>
 <div class="field"><label for="pubSummary">Texto da atualização</label><textarea id="pubSummary" maxlength="1500" placeholder="Escreva o texto que acompanhará a imagem..."></textarea><span class="pub-help"><span id="pubCharCount">0</span>/1.500 caracteres · Tipo de postagem: Atualização padrão.</span></div>
 <div class="field"><label for="pubScheduleMode">Quando publicar?</label><select id="pubScheduleMode"><option value="now">Publicar agora</option><option value="schedule">Programar para outra data</option></select></div>
 <div class="field hidden" id="pubScheduleField"><label for="pubScheduledTime">Data e horário da publicação</label><input id="pubScheduledTime" type="datetime-local"><span class="pub-help">Escolha a data e o horário no seu fuso local.</span></div>
@@ -115,6 +116,7 @@ $("pubScheduleMode").onchange=updatePublicationMode;
 function localDateTimeValue(date){const pad=n=>String(n).padStart(2,"0");return date.getFullYear()+"-"+pad(date.getMonth()+1)+"-"+pad(date.getDate())+"T"+pad(date.getHours())+":"+pad(date.getMinutes())}
 $("pubScheduledTime").min=localDateTimeValue(new Date(Date.now()+60000));
 $("pubImageUrl").oninput=()=>{const value=$("pubImageUrl").value.trim();const img=$("pubImagePreview");if(/^https:\/\//i.test(value)){img.src=value;$("pubImageHint").textContent=value}else{img.removeAttribute("src");$("pubImageHint").textContent="A prévia da imagem aparecerá aqui quando você inserir um link."}};
+$("genPostBtn").onclick=async()=>{const btn=$("genPostBtn");btn.disabled=true;btn.textContent="Gerando…";try{const data=await api("/api/overview",{action:"generate-post",business:selectedLocation?.title||"",topic:$("pubTopic").value.trim(),draft:$("pubSummary").value.trim()});$("pubSummary").value=data.post||"";$("pubCharCount").textContent=String($("pubSummary").value.length);$("pubSummary").focus()}catch(e){notice(e.message,"error")}btn.disabled=false;btn.textContent="Gerar texto com SEO"};
 $("pubSummary").oninput=()=>$("pubCharCount").textContent=String($("pubSummary").value.length);
 $("pubCta").onchange=()=>{const needsUrl=$("pubCta").value!==""&&$("pubCta").value!=="CALL";$("pubCtaUrlField").classList.toggle("hidden",!needsUrl)};
 $("publishMediaBtn").onclick=async()=>{
