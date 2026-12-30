@@ -287,7 +287,7 @@
           report.items.filter(i => i.pillar === pillar).forEach(item => {
             const row = el("div", "proposal-analysis-item");
             row.innerHTML = '<strong>' + item.label + '</strong> · ' + item.points + '/' + item.max + ' · ' + item.detail +
-              '<div class="proposal-analysis-bar"><span style="left:calc(' + Math.round(item.points / item.max * 100) + '% - 2px)"></span></div>' +
+              '<div class="proposal-analysis-bar"><em class="bar-ruim">Ruim</em><em class="bar-razoavel">Razoável</em><em class="bar-bom">Bom</em><span style="left:calc(' + Math.round(item.points / item.max * 100) + '% - 2px)"></span></div>' +
               (item.fix ? '<small>Corrigir: ' + item.fix + '</small>' : '');
             insight.append(row);
           });
