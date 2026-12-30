@@ -842,10 +842,7 @@
           '<p class="cutoff-msg">Análise de dados públicos da ficha, sem acesso à conta da empresa. Postagens, respostas e desempenho interno só aparecem com acesso. Pontuação interna da RSA Digital, não é nota do Google.</p>';
         result.querySelector(".send-to-proposal").addEventListener("click", () => {
           const fixes = data.items.filter(i => i.fix).map(i => i.label + ": " + i.fix);
-          const insight = summaryText + " " + opportunityText + " Analisei a ficha da " + data.title + " no Google. A pontuação atual é " + data.score + " de 100 (" + data.band + "), com " +
-            (data.facts.rating ? String(data.facts.rating).replace(".", ",") + " de nota e " : "") + data.facts.reviews + " avaliações." +
-            (data.competitorReviews ? " Para a busca \"" + data.competitorReviews.keyword + "\", a média dos concorrentes da região é de " + data.competitorReviews.average +
-              " avaliações e a empresa está na posição " + data.competitorReviews.position + " de " + data.competitorReviews.total + " em quantidade de avaliações." : "");
+          const insight = summaryText + " " + opportunityText;
           localStorage.setItem("rsa:analysisForProposal", JSON.stringify({ company: data.title, insightText: insight, opportunitiesText: fixes.join("\n") }));
           const sendButton = result.querySelector(".send-to-proposal");
           sendButton.textContent = "Análise enviada. Abra Propostas e clique em Importar análise";
