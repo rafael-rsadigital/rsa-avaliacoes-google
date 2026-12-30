@@ -215,7 +215,7 @@ img,video{max-width:100%}
 
 .proposal-product-logo{height:34px;max-width:130px;object-fit:contain}
 
-.logo-pagbank{background:#111827;border-radius:8px;padding:6px 10px}
+
 
 .proposal-modal-overlay{position:fixed;inset:0;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;z-index:50;padding:20px}
 .proposal-modal{background:#fff;border-radius:16px;padding:24px;max-width:360px;width:100%;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,.25)}
@@ -223,3 +223,5 @@ img,video{max-width:100%}
 .proposal-modal-row{display:flex;gap:10px}
 .proposal-modal-row button{flex:1;padding:12px;border-radius:10px;border:1px solid #e2e8f0;background:#f8fafc;font-weight:700;cursor:pointer}
 .proposal-modal-yes{background:#16a34a!important;color:#fff;border-color:#16a34a!important}
+
+.logo-sumup{height:40px;max-width:150px}

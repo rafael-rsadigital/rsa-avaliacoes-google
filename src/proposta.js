@@ -514,14 +514,14 @@
       others.append(el("p", "", "Além do trabalho no Google, também indico maquininhas de cartão para a empresa vender com taxas melhores. Toque para conhecer cada uma:"));
       const grid = el("div", "proposal-products");
       [
-        { name: "PagBank", logo: "https://acq-static-pages.pagseguro.com.br/static-pages/website/website-home-pages/_next/static/media/logo-pagbank-negative-filled-20.4c996066.svg", note: "Fale comigo no WhatsApp", url: "https://wa.me/" + String(content.whatsapp || "").replace(/\D/g, "") + "?text=" + encodeURIComponent("Olá Rafael, quero saber mais sobre a maquininha PagBank.") },
+        { name: "PagBank", logo: "https://upload.wikimedia.org/wikipedia/commons/1/13/Logotipo_do_PagBank.svg", note: "Fale comigo no WhatsApp", url: "https://wa.me/" + String(content.whatsapp || "").replace(/\D/g, "") + "?text=" + encodeURIComponent("Olá Rafael, quero saber mais sobre a maquininha PagBank.") },
         { name: "Ton", logo: "https://martech-web-cdn.stone.com.br/incoming/ton/a275c9e3-2f24-4ea3-8477-69d5d6daebfe/logo-ton-rebranding-verde-escuro.svg?w=84&h=84", note: "Ver maquininhas Ton", url: "https://www.ton.com.br/catalogo?referrer=8BB39E8F-39E4-4D27-ACFD-E6CA8602093C&userAnticipation=0&utm_medium=invite_share&utm_source=revendedor" },
-        { name: "SumUp", logo: "https://s3-eu-west-1.amazonaws.com/tpd/logos/5c0f854e332a53000110717c/0x0.png", note: "Ver maquininhas SumUp", url: "https://www.sumup.com/pt-br/invite/?fbuy_ref_code=REF-TTdFQ0FaQ1Y&share_id=tq1qc4J_cxiaaic" },
+        { name: "SumUp", logo: "https://cdn.brandkit.superlabs.co/assets/sumup.com/b9e2935d7d27334d3451.svg", note: "Ver maquininhas SumUp", url: "https://www.sumup.com/pt-br/invite/?fbuy_ref_code=REF-TTdFQ0FaQ1Y&share_id=tq1qc4J_cxiaaic" },
         { name: "InfinitePay", logo: "https://cdn.prod.website-files.com/65c1399ac999a342139b5069/65c1399ac999a342139b5434_logo_brlc_preto.svg", note: "Ver maquininha InfinitePay", url: "https://buy.infinitepay.io/v2/smart?rid=rafakel_sa" }
       ].forEach(product => {
         const card = el("a", "proposal-product");
         card.href = product.url; card.target = "_blank"; card.rel = "noopener";
-        card.innerHTML = '<img class="proposal-product-logo logo-' + product.name.toLowerCase() + '" src="' + product.logo + '" alt="' + product.name + '" loading="lazy">' + (product.name === "PagBank" ? '<strong>PagBank</strong>' : '') + '<small>' + product.note + '</small>';
+        card.innerHTML = '<img class="proposal-product-logo logo-' + product.name.toLowerCase() + '" src="' + product.logo + '" alt="' + product.name + '" loading="lazy">' + '' + '<small>' + product.note + '</small>';
         grid.append(card);
       });
       others.append(grid);
