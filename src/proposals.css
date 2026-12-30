@@ -63,3 +63,20 @@
   .proposals-sticky-actions{gap:7px;padding:9px}
   .proposals-sticky-actions .btn{flex:1 1 42%;padding:10px 8px;font-size:13px}
 }
+
+/* Tema claro da Central */
+.proposals-panel{background:#fff;border-color:#dbe3ea;color:#0f172a}
+.proposals-heading p,.proposals-message,.proposal-row p,.proposal-help,.proposals-editor-top p,.proposal-check small{color:#64748b}
+.proposals-kicker{color:#0f766e}
+.proposals-search,.proposal-field input,.proposal-field select,.proposal-field textarea{background:#fff;border-color:#cbd5e1;color:#0f172a}
+.proposal-row,.proposal-section{background:#f8fafc;border-color:#e2e8f0}
+.proposal-status{background:#eef2f7;border-color:#cbd5e1;color:#334155}
+.proposal-status.is-viewed,.proposal-status.is-accepted{border-color:#86efac;color:#15803d;background:#f0fdf4}
+.proposals-empty{border-color:#cbd5e1;color:#64748b}
+.proposal-field label,.proposal-inline-check{color:#1e293b}
+.proposal-checklist{border-color:#cbd5e1;color:#475569;background:#fff}
+.proposal-card,.proposal-check{background:#fff;border-color:#e2e8f0}
+.proposal-remove{border-color:#fecaca;color:#b91c1c}
+.proposals-sticky-actions{background:rgba(255,255,255,.97);border-color:#e2e8f0;box-shadow:0 14px 34px rgba(15,23,42,.12)}
+.proposals-message.is-error{color:#b91c1c}
+.proposals-message.is-success{color:#15803d}
