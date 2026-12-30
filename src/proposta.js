@@ -568,6 +568,13 @@
     return content;
   }
 
+  window.addEventListener("error", (event) => {
+    const box = document.getElementById("proposal");
+    if (box && box.textContent.includes("Carregando proposta")) {
+      box.innerHTML = '<div class="state error"><h1>Proposta indisponível</h1><p>Não foi possível montar esta proposta. Recarregue a página ou peça um novo link à RSA Digital.</p></div>';
+    }
+  });
+
   async function start() {
     const box = document.getElementById("proposal");
     const pdfButton = document.getElementById("pdfBtn");
