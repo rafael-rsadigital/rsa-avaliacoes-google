@@ -102,7 +102,6 @@ function encodePath(path) {
 }
 
 async function readJson(path) {
-  await ensureProposalBuckets();
   try {
     return await storageRequest("object/" + DATA_BUCKET + "/" + encodePath(path), { method: "GET" });
   } catch (error) {
@@ -408,7 +407,6 @@ export async function saveProposalTemplates(input) {
 }
 
 export async function listProposals() {
-  await ensureProposalBuckets();
   const entries = await storageRequest("object/list/" + DATA_BUCKET, {
     method: "POST",
     body: JSON.stringify({
