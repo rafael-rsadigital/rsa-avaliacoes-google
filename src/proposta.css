@@ -212,3 +212,5 @@ img,video{max-width:100%}
 .proposal-review-avatar img{width:100%;height:100%;object-fit:cover;border-radius:50%}
 .proposal-analysis-gauge p{margin:4px auto 0;text-align:center;font-weight:600}
 .proposal-analysis-score{margin-top:-30px}
+
+.proposal-product-logo{height:34px;max-width:130px;object-fit:contain}
