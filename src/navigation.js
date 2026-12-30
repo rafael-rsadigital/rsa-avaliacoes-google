@@ -444,11 +444,12 @@
     function showAudit() {
       content.innerHTML = '<div class="cutoff-box"><p>Palavra-chave principal para comparar avaliações com quem aparece no mapa. Sem ela, a quantidade usa critério fixo.</p>' +
         '<input type="text" class="audit-keyword companies-search" placeholder="Ex.: sondagem de solo">' +
+        '<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="audit-map"> Incluir mapa de posicionamento (3 km, grade 5x5)</label>' +
         '<button type="button" class="btn primary audit-run">Analisar</button></div><div class="audit-result"></div>';
       const auditResult = content.querySelector(".audit-result");
-      content.querySelector(".audit-run").addEventListener("click", () => runAudit(content.querySelector(".audit-keyword").value.trim(), auditResult));
+      content.querySelector(".audit-run").addEventListener("click", () => runAudit(content.querySelector(".audit-keyword").value.trim(), auditResult, content.querySelector(".audit-map").checked));
       runAudit("", auditResult);
-      function runAudit(keyword, auditResult) {
+      function runAudit(keyword, auditResult, includeMap) {
       auditResult.innerHTML = '<div class="nav-placeholder-card"><h2>Análise da ficha</h2><p>Calculando pontuação com cadastro, reputação e conteúdo...</p></div>';
       fetch("/api/overview", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "audit", locationName: row.name, keyword }) })
@@ -485,10 +486,27 @@
                 '<span style="flex:1;height:16px;background:#e5e7eb;border-radius:4px;overflow:hidden"><span style="display:block;height:100%;width:' + Math.round(rival.reviews / maxReviews * 100) + '%;background:' + (rival.isTarget ? '#dc2626' : '#2563eb') + '"></span></span>' +
                 '<strong style="flex:0 0 90px;font-size:13px">' + rival.reviews + (rival.rating !== null ? ' · ' + String(rival.rating).replace('.', ',') + '★' : '') + '</strong></div>';
               }).join("") : '') +
+'<div class="audit-map-result"></div>' +
             '<button type="button" class="btn primary" onclick="window.print()" style="margin-top:14px">Imprimir ou salvar em PDF</button>' +
             (keyword && !data.competitorReviews ? '<p class="cutoff-msg" style="color:#b45309;font-weight:600">Não foi possível montar o comparativo de concorrentes para \"' + keyword + '\". Empresa de área de atendimento sem endereço público pode não aparecer na busca da Places API.</p>' : '') +
             '<p class="cutoff-msg">Faixas: até 54 Crítico · 55 a 79 Atenção · 80 a 89 Bom · 90 a 100 Excelente. Pontuação interna da RSA Digital, calculada dos dados da ficha. Não é nota do Google.</p>';
-        }).catch(() => { auditResult.innerHTML = '<div class="nav-placeholder-card"><p>Não foi possível analisar agora.</p></div>'; });
+          if (includeMap && keyword) {
+          const mapBox = auditResult.querySelector(".audit-map-result");
+          mapBox.innerHTML = '<p class="cutoff-msg">Gerando mapa de posicionamento...</p>';
+          fetch("/api/overview", { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "geogrid", locationName: row.name, keyword, radiusKm: 3, grid: 5 }) })
+            .then(r => r.json()).then(map => {
+              if (!map.points) { mapBox.innerHTML = '<p class="cutoff-msg">Mapa não gerado: ' + (map.message || "sem dados") + '</p>'; return; }
+              const size = Math.round(Math.sqrt(map.points.length));
+              mapBox.innerHTML = '<div class="dash-section-title">Mapa de posicionamento para "' + keyword + '"</div>' +
+                '<p class="cutoff-msg">Top 3 em ' + map.summary.top3 + ' de ' + map.summary.total + ' pontos · aparece em ' + map.summary.ranked + ' · posição média ' + (map.summary.average ?? "—") + '. Grade 5x5, raio de 3 km, centro no endereço da empresa.</p>' +
+                '<div style="display:grid;grid-template-columns:repeat(' + size + ',44px);gap:6px;margin:10px 0">' +
+                map.points.map(point => '<span style="width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;color:#fff;background:' +
+                  (!point.rank ? "#9ca3af" : point.rank <= 3 ? "#16a34a" : point.rank <= 10 ? "#f59e0b" : "#dc2626") + '">' + (point.rank || "—") + '</span>').join("") + '</div>' +
+                '<p class="cutoff-msg">Verde: top 3 · Amarelo: 4º a 10º · Vermelho: 11º a 20º · Cinza: fora dos 20 primeiros.</p>';
+            }).catch(() => { mapBox.innerHTML = '<p class="cutoff-msg">Mapa não gerado agora.</p>'; });
+        }
+      }).catch(() => { auditResult.innerHTML = '<div class="nav-placeholder-card"><p>Não foi possível analisar agora.</p></div>'; });
       }
     }
     const tabDefs = [
@@ -715,7 +733,8 @@
       '<select class="geogrid-radius companies-search"><option value="1">Raio 1 km</option><option value="2">Raio 2 km</option><option value="3" selected>Raio 3 km</option><option value="5">Raio 5 km</option><option value="10">Raio 10 km</option></select>' +
       '<select class="geogrid-size companies-search"><option value="3">Grade 3x3</option><option value="5" selected>Grade 5x5</option><option value="7">Grade 7x7</option><option value="9">Grade 9x9</option></select>' +
       '<input type="text" class="geogrid-center companies-search" placeholder="Centro opcional: cidade ou bairro">' +
-      '<button type="button" class="btn primary geogrid-run">Gerar mapa</button></div>' +
+      '<button type="button" class="btn primary geogrid-run">Gerar mapa</button>' +
+      '<button type="button" class="btn secondary prospect-audit-run">Analisar ficha</button></div>' +
       '<div class="geogrid-result"></div>';
     placeholder.append(section);
     let prospect = null;
@@ -771,6 +790,38 @@
       } catch (error) { msg.textContent = error.message; }
     }
     q(".geogrid-run").addEventListener("click", () => { manualCenter = null; generate(); });
+    q(".prospect-audit-run").addEventListener("click", async () => {
+      if (!prospect) { msg.textContent = "Busque e escolha a empresa primeiro."; return; }
+      msg.textContent = "Analisando a ficha pública...";
+      try {
+        const response = await fetch("/api/overview", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "prospect-audit", prospect, keyword: q(".geogrid-keyword").value.trim() }) });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.message || "Análise não concluída.");
+        msg.textContent = "";
+        const pillars = [...new Set(data.items.map(i => i.pillar))];
+        result.innerHTML =
+          '<h3 style="margin:14px 0 2px">' + data.title + '</h3><p class="cutoff-msg">' + data.address + '</p>' +
+          '<div style="text-align:center;margin:10px 0"><div style="font-size:40px;font-weight:800">' + data.score + '</div>' +
+          '<div class="cutoff-msg">Pontuação da ficha · ' + data.band + ' · ' + (data.facts.rating ? String(data.facts.rating).replace(".", ",") + '★ · ' : '') + data.facts.reviews + ' avaliações</div></div>' +
+          pillars.map(pillar => '<div class="dash-section-title">' + pillar + '</div>' +
+            data.items.filter(i => i.pillar === pillar).map(i =>
+              '<div style="margin:12px 0"><strong>' + i.label + '</strong> · ' + i.points + '/' + i.max + ' · ' + i.detail +
+              '<div style="height:12px;border-radius:8px;background:linear-gradient(90deg,#fecaca 0 40%,#fde68a 40% 70%,#bbf7d0 70% 100%);position:relative;margin:6px 0">' +
+              '<span style="position:absolute;left:calc(' + Math.round(i.points / i.max * 100) + '% - 2px);top:-3px;width:4px;height:18px;background:#111827;border-radius:2px"></span></div>' +
+              (i.fix ? '<span class="cutoff-msg">Corrigir: ' + i.fix + '</span>' : '') + '</div>').join("")).join("") +
+          (data.competitorReviews ? '<div class="dash-section-title">Concorrentes para "' + data.competitorReviews.keyword + '"</div>' +
+            '<p class="cutoff-msg">Média do segmento: ' + data.competitorReviews.average + ' avaliações · posição ' + data.competitorReviews.position + ' de ' + data.competitorReviews.total + ' em quantidade de avaliações.</p>' +
+            data.competitorReviews.top3.map((rival, index) => {
+              const maxReviews = Math.max(...data.competitorReviews.top3.map(r => r.reviews), 1);
+              return '<div style="display:flex;align-items:center;gap:8px;margin:6px 0"><span style="flex:0 0 190px;font-size:13px;' + (rival.isTarget ? 'font-weight:800' : '') + '">' + (index + 1) + 'º ' + rival.name + '</span>' +
+              '<span style="flex:1;height:16px;background:#e5e7eb;border-radius:4px;overflow:hidden"><span style="display:block;height:100%;width:' + Math.round(rival.reviews / maxReviews * 100) + '%;background:' + (rival.isTarget ? '#dc2626' : '#2563eb') + '"></span></span>' +
+              '<strong style="flex:0 0 90px;font-size:13px">' + rival.reviews + (rival.rating !== null ? ' · ' + String(rival.rating).replace(".", ",") + '★' : '') + '</strong></div>';
+            }).join("") : '') +
+          '<button type="button" class="btn primary" onclick="window.print()" style="margin-top:14px">Imprimir ou salvar em PDF</button>' +
+          '<p class="cutoff-msg">Análise de dados públicos da ficha, sem acesso à conta da empresa. Postagens, respostas e desempenho interno só aparecem com acesso. Pontuação interna da RSA Digital, não é nota do Google.</p>';
+      } catch (error) { msg.textContent = error.message; }
+    });
   }
 
   function renderCompanies() {

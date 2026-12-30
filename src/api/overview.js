@@ -188,7 +188,7 @@ export default async function handler(req, res) {
       return res.status(200).json({ reply: text });
     }
     const { locations, perAccount } = await listLocationsAcrossAccounts(forceRefresh);
-    if (req.body?.action === "prospect-search" || req.body?.action === "geogrid") {
+    if (req.body?.action === "prospect-search" || req.body?.action === "geogrid" || req.body?.action === "prospect-audit") {
       const apiKey = process.env.PLACES_API_KEY;
       if (!apiKey) return res.status(400).json({ message: "Falta ativar a Places API e salvar a chave PLACES_API_KEY na Vercel." });
       const placesSearch = async (textQuery, fieldMask, extra = {}) => {
@@ -214,6 +214,54 @@ export default async function handler(req, res) {
             longitude: place.location?.longitude
           }))
         });
+      }
+      if (req.body?.action === "prospect-audit") {
+        const placeId = String(req.body?.prospect?.placeId || "");
+        const keyword = String(req.body?.keyword || "").trim().slice(0, 120);
+        if (!placeId) return res.status(400).json({ message: "Escolha a empresa primeiro." });
+        const detailResponse = await fetch("https://places.googleapis.com/v1/places/" + encodeURIComponent(placeId) + "?languageCode=pt-BR&regionCode=BR", {
+          headers: { "X-Goog-Api-Key": apiKey,
+            "X-Goog-FieldMask": "id,displayName,formattedAddress,location,rating,userRatingCount,primaryTypeDisplayName,websiteUri,nationalPhoneNumber,regularOpeningHours,photos,editorialSummary,reviews" }
+        });
+        const place = await detailResponse.json().catch(() => ({}));
+        if (!detailResponse.ok) return res.status(400).json({ message: place.error?.message || "Não foi possível ler a ficha pública." });
+        const items = [];
+        const add = (pillar, label, points, max, detail, fix = "") => items.push({ pillar, label, points, max, detail, fix });
+        add("Cadastro", "Categoria principal", place.primaryTypeDisplayName?.text ? 10 : 0, 10, place.primaryTypeDisplayName?.text || "Não identificada", place.primaryTypeDisplayName?.text ? "" : "Definir a categoria principal correta.");
+        add("Cadastro", "Telefone", place.nationalPhoneNumber ? 8 : 0, 8, place.nationalPhoneNumber || "Sem telefone público", place.nationalPhoneNumber ? "" : "Adicionar telefone e WhatsApp.");
+        add("Cadastro", "Site", place.websiteUri ? 8 : 0, 8, place.websiteUri || "Sem site na ficha", place.websiteUri ? "" : "Adicionar site ou página de destino.");
+        add("Cadastro", "Horários", place.regularOpeningHours ? 8 : 0, 8, place.regularOpeningHours ? "Horários definidos" : "Sem horários públicos", place.regularOpeningHours ? "" : "Completar os horários de funcionamento.");
+        add("Cadastro", "Descrição", place.editorialSummary?.text ? 6 : 0, 6, place.editorialSummary?.text ? "Descrição presente" : "Sem descrição pública", place.editorialSummary?.text ? "" : "Escrever descrição com serviços e região.");
+        const rating = place.rating || 0;
+        add("Reputação", "Nota média", rating >= 4.8 ? 12 : rating >= 4.5 ? 10 : rating >= 4 ? 7 : rating ? 4 : 0, 12, rating ? String(rating).replace(".", ",") + "★" : "Sem nota", rating < 4.5 ? "Trabalhar atendimento e pedido de avaliação." : "");
+        let competitorReviews = null;
+        if (keyword && place.location) {
+          const rivals = (await placesSearch(keyword, "places.id,places.displayName,places.rating,places.userRatingCount", {
+            pageSize: 20, locationBias: { circle: { center: place.location, radius: 3000 } }
+          })).filter((item) => item.id !== place.id && item.userRatingCount !== undefined);
+          const top3 = rivals.slice(0, 3);
+          if (top3.length) {
+            const counts = top3.map((item) => item.userRatingCount).sort((a, b) => a - b);
+            const median = counts[Math.floor(counts.length / 2)];
+            const chart = [...rivals, place].map((item) => ({ name: item.displayName?.text || "Empresa", rating: item.rating ?? null, reviews: item.userRatingCount || 0, isTarget: item.id === place.id })).sort((a, b) => b.reviews - a.reviews);
+            competitorReviews = { keyword, medianTop3: median, average: Math.round(chart.reduce((sum, item) => sum + item.reviews, 0) / chart.length),
+              position: chart.findIndex((item) => item.isTarget) + 1, total: chart.length, top3: chart.slice(0, 15) };
+            const ratio = (place.userRatingCount || 0) / median;
+            add("Reputação", "Quantidade de avaliações x concorrentes", ratio >= 1 ? 14 : ratio >= 0.75 ? 11 : ratio >= 0.5 ? 8 : ratio >= 0.25 ? 5 : place.userRatingCount ? 3 : 0, 14,
+              (place.userRatingCount || 0) + " avaliações · mediana do top 3: " + median,
+              median > (place.userRatingCount || 0) ? "Faltam " + (median - (place.userRatingCount || 0)) + " avaliações para alcançar a mediana do top 3." : "");
+          }
+        }
+        if (!competitorReviews) add("Reputação", "Quantidade de avaliações", (place.userRatingCount || 0) >= 100 ? 14 : (place.userRatingCount || 0) >= 50 ? 11 : (place.userRatingCount || 0) >= 20 ? 7 : place.userRatingCount ? 3 : 0, 14, (place.userRatingCount || 0) + " avaliações", "Criar rotina de pedido de avaliação.");
+        const photoCount = place.photos?.length || 0;
+        add("Conteúdo", "Fotos públicas", photoCount >= 10 ? 12 : photoCount >= 5 ? 9 : photoCount >= 1 ? 5 : 0, 12, photoCount >= 10 ? "10 ou mais fotos" : photoCount + " fotos visíveis", photoCount < 10 ? "Publicar fotos reais do trabalho, equipe e espaço." : "");
+        add("Conteúdo", "Avaliações com comentário", (place.reviews || []).some((review) => review.text?.text) ? 12 : 0, 12,
+          (place.reviews || []).length ? "Clientes comentam nas avaliações" : "Sem comentários visíveis", "Incentivar avaliação com comentário, citando o serviço.");
+        const total = items.reduce((sum, item) => sum + item.max, 0);
+        const score = Math.round(items.reduce((sum, item) => sum + item.points, 0) / total * 100);
+        return res.status(200).json({ score, band: score >= 90 ? "Excelente" : score >= 80 ? "Bom" : score >= 55 ? "Atenção" : "Crítico",
+          title: place.displayName?.text || "Empresa", address: place.formattedAddress || "", items, competitorReviews,
+          facts: { rating: rating || null, reviews: place.userRatingCount || 0 } });
       }
       const keyword = String(req.body?.keyword || "").trim();
       if (!keyword) return res.status(400).json({ message: "Informe a palavra-chave." });
