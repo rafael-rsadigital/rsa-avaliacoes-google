@@ -139,7 +139,9 @@
       const stars = { FIVE: 5, FOUR: 4, THREE: 3, TWO: 2, ONE: 1 };
       const pendingSummary = document.getElementById("navPendingSummary");
       const pendingList = document.getElementById("navPendingList");
-      if (pendingSummary) pendingSummary.textContent = data.pendingCount + " avaliação(ões) sem resposta em " + data.locationsCount + " ficha(s). Mais recentes:";
+      if (pendingSummary) pendingSummary.textContent = data.managerSetup?.needsActivation
+        ? data.managerSetup.message
+        : data.pendingCount + " avaliação(ões) sem resposta em " + data.locationsCount + " ficha(s). Mais recentes:";
       if (pendingList) pendingList.innerHTML = (data.pendingRecent || []).slice(0, 8).map(r =>
         '<p style="margin:8px 0"><strong>' + (r.businessName || "") + '</strong> · ' + (stars[r.starRating] || "") + '★ · ' + fmt(r.createTime) + '<br>' +
         (r.reviewerPhotoUrl ? '<img src="' + r.reviewerPhotoUrl + '" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" style="width:22px;height:22px;border-radius:50%;object-fit:cover;vertical-align:-6px;margin-right:6px">' : '') +
@@ -152,9 +154,15 @@
       const healthSummary = document.getElementById("navHealthSummary");
       const healthList = document.getElementById("navHealthList");
       const errors = (data.health || []).filter(h => h.status !== "connected");
-      if (healthSummary) healthSummary.textContent = errors.length ? "Atenção: " + errors.length + " conta(s) com problema." : "Contas conectadas e respondendo.";
+      if (healthSummary) healthSummary.textContent = errors.length
+        ? "Atenção: " + errors.length + " conta(s) com problema."
+        : data.managerSetup?.needsActivation
+          ? "Conta conectada. Falta ativar as fichas em Meu plano e fichas."
+          : "Contas conectadas e respondendo.";
       if (healthList) healthList.innerHTML = (data.health || []).map(h =>
-        '<p style="margin:8px 0"><strong>' + (h.label || "") + '</strong><br><span>' + (h.status === "connected" ? h.locations + " ficha(s), conectada há " + h.connectedDays + " dia(s)." : (h.message || "Erro de conexão.")) + '</span></p>').join("");
+        '<p style="margin:8px 0"><strong>' + (h.label || "") + '</strong><br><span>' + (h.status === "connected"
+          ? h.locations + " ficha(s) na conta" + (h.activeLocations != null ? ", " + h.activeLocations + " ativa(s) no plano" : "") + ", conectada há " + h.connectedDays + " dia(s)."
+          : (h.message || "Erro de conexão.")) + '</span></p>').join("");
       const recentBox = document.getElementById("navRecentPhotos");
       if (recentBox) {
         const uploads = data.recentUploads || [];
@@ -675,7 +683,9 @@
       if (!visible.length) {
         const empty = document.createElement("div");
         empty.className = "companies-empty";
-        empty.textContent = "Nenhuma ficha neste filtro.";
+        empty.textContent = window.__managerSetup?.needsActivation
+          ? window.__managerSetup.message
+          : "Nenhuma ficha neste filtro.";
         tableWrap.append(empty);
       }
     }
@@ -693,6 +703,7 @@
         if (!response.ok) throw new Error(data.message || "Não foi possível carregar a saúde das fichas.");
         rows = data.rows || [];
         window.__healthRows = rows;
+        window.__managerSetup = data.managerSetup || null;
         if (data.movement && data.summary) {
           const card = (label, values) => '<article class="dash-card"><strong>' + values[0] + '</strong><span>' + label + ' hoje</span><small>Semana: ' + values[1] + ' · Mês: ' + values[2] + '</small></article>';
           movementBox.innerHTML =
@@ -707,8 +718,10 @@
             '<div><small>Sem postagem há +7d</small><strong class="is-alert">' + data.summary.inactive.posts + '</strong></div>' +
             '<div><small>Sem galeria há +7d</small><strong class="is-alert">' + data.summary.inactive.media + '</strong></div></div>';
         }
-        message.className = "accounts-message is-success";
-        message.textContent = rows.length + " fichas conferidas" + (data.cached ? " (resultado recente, use Atualizar agora para consultar de novo)." : ".");
+        message.className = data.managerSetup?.needsActivation ? "accounts-message" : "accounts-message is-success";
+        message.textContent = data.managerSetup?.needsActivation
+          ? data.managerSetup.message
+          : rows.length + " fichas conferidas" + (data.cached ? " (resultado recente, use Atualizar agora para consultar de novo)." : ".");
         draw();
       } catch (error) {
         message.className = "accounts-message is-error";

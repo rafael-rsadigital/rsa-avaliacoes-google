@@ -56,6 +56,12 @@ function selectedLocation() { return locations[Number($("locationSelect").value)
 async function loadLocations() {
   const data = await api("/api/locations", {});
   locations = data.locations || [];
+  if (!locations.length) {
+    $("locationSelect").innerHTML = '<option value="">Nenhuma ficha ativa</option>';
+    $("status").textContent = data.managerSetup?.message || data.message || "Nenhuma ficha acessível nesta conta.";
+    $("grid").innerHTML = "";
+    return;
+  }
   $("locationSelect").innerHTML = locations.map((loc, i) => { const a = loc.address || {}; const detail = [(a.addressLines||[])[0], a.sublocality || a.locality].filter(Boolean).join(", "); return '<option value="' + i + '">' + (loc.title || loc.name) + (detail ? " · " + detail : "") + "</option>"; }).join("");
   const wanted = new URLSearchParams(location.search).get("location");
   if (wanted) {

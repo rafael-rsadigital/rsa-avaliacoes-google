@@ -307,26 +307,60 @@ export async function listGoogleLocations(token) {
 // "Rafael Principal", depois as contas atualizadas mais recentemente.
 // Contas com refresh token inválido são ignoradas e reportadas em errors.
 let locationsCache = { at: 0, value: null };
-export async function listLocationsAcrossAccounts(forceRefresh = false) {
-  if (!forceRefresh && locationsCache.value && Date.now() - locationsCache.at < 5 * 60 * 1000) {
+export async function listLocationsAcrossAccounts(forceRefresh = false, options = {}) {
+  const scope = options.accountScope || null;
+  if (!scope && !forceRefresh && locationsCache.value && Date.now() - locationsCache.at < 5 * 60 * 1000) {
     return locationsCache.value;
   }
   const accounts = await listGoogleOAuthAccounts();
-  const preference = (account) =>
-    account.label === "Rafael Principal" ? 0 : account.id === "primary" ? 2 : 1;
-  const ordered = [...accounts].sort((a, b) =>
-    preference(a) - preference(b) ||
-    String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt))
-  );
-  const results = await Promise.all(ordered.map(async (account) => {
-    try {
-      const token = await getGoogleAccessToken(account.id);
-      const accountLocations = await listGoogleLocations(token);
-      return { account, token, accountLocations };
-    } catch (error) {
-      return { account, error: error.message, accountLocations: [] };
+  let results;
+  if (scope) {
+    // Escopo de gestor: a identificação acompanha a conta entre reconexões.
+    // Para cada identificação, tenta da conexão mais recente para a mais
+    // antiga e usa só a primeira válida. Conexão antiga vencida não aparece
+    // nem gera alerta quando uma conexão da mesma identificação responde.
+    const keys = new Set(scope.accountKeys || []);
+    const labels = new Set(scope.accountLabels || []);
+    const groups = new Map();
+    for (const account of accounts.filter((a) => keys.has(a.id) || labels.has(a.label))) {
+      const groupKey = account.label || account.id;
+      if (!groups.has(groupKey)) groups.set(groupKey, []);
+      groups.get(groupKey).push(account);
     }
-  }));
+    results = await Promise.all([...groups.values()].map(async (group) => {
+      const orderedGroup = [...group].sort((a, b) =>
+        String(b.updatedAt || b.createdAt || "").localeCompare(String(a.updatedAt || a.createdAt || "")));
+      let lastError = null;
+      for (const account of orderedGroup) {
+        try {
+          const token = await getGoogleAccessToken(account.id);
+          const accountLocations = await listGoogleLocations(token);
+          return { account, token, accountLocations };
+        } catch (error) {
+          lastError = error;
+        }
+      }
+      return { account: orderedGroup[0], error: lastError?.message || "Conta precisa reconectar.", accountLocations: [] };
+    }));
+    results.sort((a, b) =>
+      String(b.account.updatedAt || b.account.createdAt || "").localeCompare(String(a.account.updatedAt || a.account.createdAt || "")));
+  } else {
+    const preference = (account) =>
+      account.label === "Rafael Principal" ? 0 : account.id === "primary" ? 2 : 1;
+    const ordered = [...accounts].sort((a, b) =>
+      preference(a) - preference(b) ||
+      String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt))
+    );
+    results = await Promise.all(ordered.map(async (account) => {
+      try {
+        const token = await getGoogleAccessToken(account.id);
+        const accountLocations = await listGoogleLocations(token);
+        return { account, token, accountLocations };
+      } catch (error) {
+        return { account, error: error.message, accountLocations: [] };
+      }
+    }));
+  }
   const seen = new Map();
   const errors = [];
   const perAccount = [];
@@ -345,7 +379,7 @@ export async function listLocationsAcrossAccounts(forceRefresh = false) {
     }
   }
   const value = { locations: [...seen.values()], errors, perAccount };
-  locationsCache = { at: Date.now(), value };
+  if (!scope) locationsCache = { at: Date.now(), value };
   return value;
 }
 

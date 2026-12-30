@@ -1,5 +1,5 @@
 import { hasValidSession, listLocationsAcrossAccounts } from "../lib/google.js";
-import { getActor, accountBelongsToActor } from "../lib/auth.js";
+import { getActor, actorAccountScope } from "../lib/auth.js";
 import { locationIdOf } from "../lib/managers.js";
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
@@ -8,12 +8,30 @@ export default async function handler(req, res) {
   const actor = await getActor(req);
   if (!token && (hasValidSession(req) || actor)) {
     try {
-      let { locations } = await listLocationsAcrossAccounts();
+      let { locations } = await listLocationsAcrossAccounts(false, {
+        accountScope: actorAccountScope(actor)
+      });
+      let managerSetup = null;
       if (actor?.type === "manager") {
-        const active = new Set(actor.manager.activeLocationIds || []);
-        locations = locations.filter((l) => active.has(locationIdOf(l.name)) && accountBelongsToActor(actor, { id: l.accountKey, label: l.accountLabel }));
+        const availableCount = locations.length;
+        const active = new Set((actor.manager.activeLocationIds || []).map(locationIdOf).filter(Boolean));
+        locations = locations.filter((l) => active.has(locationIdOf(l.name)));
+        managerSetup = {
+          availableCount,
+          activeCount: locations.length,
+          needsActivation: availableCount > 0 && locations.length === 0,
+          message: availableCount > 0 && locations.length === 0
+            ? "Sua conta Google está conectada, mas nenhuma ficha está ativa no plano. Abra Meu plano e fichas e ative as fichas que você gerencia."
+            : availableCount === 0
+              ? "Nenhuma ficha encontrada na conta conectada. Confira a conexão em Meu plano e fichas."
+              : ""
+        };
       }
-      return res.status(200).json({ locations: locations.map(({ accessToken, ...location }) => location) });
+      return res.status(200).json({
+        locations: locations.map(({ accessToken, ...location }) => location),
+        managerSetup,
+        ...(managerSetup?.message ? { message: managerSetup.message } : {})
+      });
     } catch (e) { return res.status(500).json({ message: e.message || "Erro ao consultar fichas." }); }
   }
   if (!token) return res.status(401).json({ message: "Conecte sua conta Google novamente." });

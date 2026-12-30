@@ -116,7 +116,7 @@
     } catch (e) { body.textContent = e.message; }
   }
 
-  async function renderMeuPlano(manager) {
+  async function renderMeuPlano(manager, notice) {
     const body = panel("Meu plano e minhas fichas", "Carregando...");
     try {
       const { available, quota } = await admin("manager-available");
@@ -127,7 +127,8 @@
           <a class="btn primary" href="/api/google/connect?manager=1" style="text-decoration:none">Conectar conta Google</a>
           <button class="btn secondary" id="buyExtra" type="button">Liberar vaga adicional neste mês</button>
           <button class="btn secondary" id="newKey" type="button">Gerar chave para minha IA</button>
-        </div><p id="planMsg"></p>
+        </div><p id="planMsg">${esc(notice || "")}</p>
+        ${notice ? '<button class="btn primary" id="refreshCentral" type="button">Atualizar a Central</button>' : ""}
         <h3>Fichas das minhas contas</h3><div id="availList"></div>`;
       const list = body.querySelector("#availList");
       if (!available.length) list.innerHTML = "<p>Nenhuma conta conectada ainda. Conecte sua conta Google para escolher as fichas.</p>";
@@ -142,11 +143,15 @@
           try {
             await admin(item.active ? "manager-deactivate" : "manager-activate", { locationId: item.locationId });
             const fresh = await admin("manager-me");
-            renderMeuPlano(fresh.manager);
+            renderMeuPlano(fresh.manager, item.active
+              ? "Ficha desativada. Atualize a Central para ela sair das telas."
+              : "Ficha ativada. Quando terminar de ativar, atualize a Central para ela aparecer em Negócios, Avaliações e Fotos.");
           } catch (e) { body.querySelector("#planMsg").textContent = e.message; event.target.disabled = false; }
         };
         list.appendChild(row);
       }
+      const refreshCentral = body.querySelector("#refreshCentral");
+      if (refreshCentral) refreshCentral.onclick = () => location.reload();
       body.querySelector("#buyExtra").onclick = async () => {
         try { const data = await admin("manager-buy-extra", { qty: 1 }); body.querySelector("#planMsg").textContent = data.message; renderMeuPlano(data.manager); }
         catch (e) { body.querySelector("#planMsg").textContent = e.message; }

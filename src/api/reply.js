@@ -9,7 +9,7 @@ export default async function handler(req, res) {
   const comment = typeof req.body?.comment === "string" ? req.body.comment.trim() : "";
   const actor = await getActor(req);
   if (accountKey && !actor && !hasValidSession(req) && (!process.env.GOOGLE_CONNECT_SECRET || !safeEqual(req.body?.key, process.env.GOOGLE_CONNECT_SECRET))) return res.status(401).json({ message: "Chave administrativa inválida para esta conta Google." });
-  if (accountKey && actor) { const refusal = actorLocationRefusal(actor, { accountKey, locationName: reviewName }); if (refusal) return res.status(403).json({ message: refusal }); }
+  if (accountKey && actor) { const refusal = await actorLocationRefusal(actor, { accountKey, locationName: reviewName }); if (refusal) return res.status(403).json({ message: refusal }); }
   if (!accountKey && !bearerToken) return res.status(401).json({ message: "Conecte sua conta Google novamente." });
   if (!/^accounts\/[^/]+\/locations\/[^/]+\/reviews\/[^/]+$/.test(reviewName || "")) return res.status(400).json({ message: "Avaliação inválida." });
   if (!comment || comment.length > 4096) return res.status(400).json({ message: "A resposta precisa ter entre 1 e 4096 caracteres." });

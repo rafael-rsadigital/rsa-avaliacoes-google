@@ -35,7 +35,7 @@ async function photosHandler(req, res) {
     if (action === "create-link") {
       const actor = await getActor(req);
       if (!actor) return res.status(401).json({ message: "Entre na Central para ver o link." });
-      const refusal = actorLocationRefusal(actor, { accountKey: req.body?.accountKey, locationName: req.body?.locationName });
+      const refusal = await actorLocationRefusal(actor, { accountKey: req.body?.accountKey, locationName: req.body?.locationName });
       if (refusal) return res.status(403).json({ message: refusal });
       const { locationName, title, customSlug } = req.body || {};
       const folder = locationFolder(locationName);
@@ -95,7 +95,7 @@ async function photosHandler(req, res) {
     if (!actor) return res.status(401).json({ message: "Entre na Central para gerenciar as fotos." });
 
     if (action === "list") {
-      const refusal = actorLocationRefusal(actor, { locationName: req.body?.locationName });
+      const refusal = await actorLocationRefusal(actor, { locationName: req.body?.locationName });
       if (refusal) return res.status(403).json({ message: refusal });
       const folder = locationFolder(req.body?.locationName);
       const removed = (await cleanupOldPhotos(folder).catch(() => 0)) + (await cleanupOldVideos(folder).catch(() => 0));
@@ -149,7 +149,7 @@ export default async function handler(req, res) {
   const { locationName, sourceUrl, category = "ADDITIONAL", mediaFormat = "PHOTO" } = req.body || {};
   const actor = await getActor(req);
   if (accountKey && !actor && !hasValidSession(req) && (!process.env.GOOGLE_CONNECT_SECRET || !safeEqual(req.body?.key, process.env.GOOGLE_CONNECT_SECRET))) return res.status(401).json({ message: "Chave administrativa inválida para esta conta Google." });
-  if (actor) { const refusal = actorLocationRefusal(actor, { accountKey, locationName }); if (refusal) return res.status(403).json({ message: refusal }); }
+  if (actor) { const refusal = await actorLocationRefusal(actor, { accountKey, locationName }); if (refusal) return res.status(403).json({ message: refusal }); }
   if (!accountKey && !bearerToken) return res.status(401).json({ message: "Conecte sua conta Google novamente." });
   if (!/^accounts\/[^/]+\/locations\/[^/]+$/.test(locationName || "") && !/^locations\/[^/]+$/.test(locationName || "")) return res.status(400).json({ message: "Ficha Google inválida." });
   if (!validPublicImageUrl(sourceUrl || "")) return res.status(400).json({ message: "Informe um link público HTTPS válido para a mídia." });

@@ -1,7 +1,7 @@
 import { hasValidSession, listGoogleLocalPosts, listGoogleMedia, listGoogleReviews, listLocationsAcrossAccounts, safeEqual } from "../lib/google.js";
 import { getVoiceProfiles, saveVoiceProfile, getHiddenLocations, saveHiddenLocation } from "../lib/voice.js";
 import { listPhotos, listVideos } from "../lib/photos.js";
-import { getActor, accountBelongsToActor } from "../lib/auth.js";
+import { getActor, actorAccountScope } from "../lib/auth.js";
 import { locationIdOf } from "../lib/managers.js";
 
 let overviewCache = { at: 0, value: null };
@@ -192,11 +192,24 @@ export default async function handler(req, res) {
       if (!text) return res.status(502).json({ message: "O Gemini não devolveu texto. Tente de novo." });
       return res.status(200).json({ reply: text });
     }
-    let { locations, perAccount } = await listLocationsAcrossAccounts(forceRefresh);
+    let { locations, perAccount } = await listLocationsAcrossAccounts(forceRefresh, {
+      accountScope: actorAccountScope(actor)
+    });
+    let managerSetup = null;
     if (isManager) {
-      const active = new Set(actor.manager.activeLocationIds || []);
-      locations = locations.filter((l) => active.has(locationIdOf(l.name)) && accountBelongsToActor(actor, { id: l.accountKey, label: l.accountLabel }));
-      perAccount = perAccount.filter(({ account }) => accountBelongsToActor(actor, account));
+      const availableCount = locations.length;
+      const active = new Set((actor.manager.activeLocationIds || []).map(locationIdOf).filter(Boolean));
+      locations = locations.filter((l) => active.has(locationIdOf(l.name)));
+      managerSetup = {
+        availableCount,
+        activeCount: locations.length,
+        needsActivation: availableCount > 0 && locations.length === 0,
+        message: availableCount > 0 && locations.length === 0
+          ? "Sua conta Google está conectada, mas nenhuma ficha está ativa no plano. Abra Meu plano e fichas e ative as fichas que você gerencia."
+          : availableCount === 0
+            ? "Nenhuma ficha encontrada na conta conectada. Confira a conexão em Meu plano e fichas."
+            : ""
+      };
     }
     if (req.body?.action === "prospect-search" || req.body?.action === "geogrid" || req.body?.action === "prospect-audit") {
       const apiKey = process.env.PLACES_API_KEY;
@@ -545,7 +558,7 @@ export default async function handler(req, res) {
           reviews: rows.filter((row) => (row.lastReviewDays ?? 999) > 7).length
         }
       };
-      const value = { rows, locationsCount: locations.length, movement, summary, generatedAt: new Date().toISOString() };
+      const value = { rows, locationsCount: locations.length, movement, summary, managerSetup, generatedAt: new Date().toISOString() };
       if (!isManager) healthCache = { at: Date.now(), value };
       return res.status(200).json(value);
     }
@@ -558,7 +571,10 @@ export default async function handler(req, res) {
     const health = perAccount.map(({ account, locations: count, error }) => ({
       label: account.label,
       status: error ? "error" : "connected",
-      ...(error ? { message: error } : { locations: count }),
+      ...(error ? { message: error } : {
+        locations: count,
+        activeLocations: locations.filter((location) => location.accountKey === account.id).length
+      }),
       connectedDays: Math.floor((Date.now() - new Date(account.createdAt).getTime()) / 86400000)
     }));
     const hiddenMap = await getHiddenLocations(ownerId);
@@ -629,6 +645,7 @@ export default async function handler(req, res) {
         return [...groups.values()].sort((a, b) => String(b.latestAt).localeCompare(String(a.latestAt)));
       })(),
       health,
+      managerSetup,
       generatedAt: new Date().toISOString()
     };
     if (!isManager) overviewCache = { at: Date.now(), value: overviewValue };

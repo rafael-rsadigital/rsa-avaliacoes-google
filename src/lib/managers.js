@@ -74,27 +74,28 @@ export function managerQuota(manager, date = new Date()) {
   const usedThisMonth = new Set(usage.map((u) => u.locationId)).size;
   return {
     month, limit, extra, usedThisMonth,
-    activeCount: (manager.activeLocationIds || []).length,
+    activeCount: new Set((manager.activeLocationIds || []).map(locationIdOf).filter(Boolean)).size,
     remaining: Math.max(0, limit - usedThisMonth)
   };
 }
 
-export function isLocationActiveForManager(manager, locationId) {
-  return Boolean(manager && (manager.activeLocationIds || []).includes(String(locationId)));
-}
 export function locationIdOf(name) {
-  return String(name || "").match(/locations\/([^/]+)$/)?.[1] || String(name || "");
+  return String(name || "").match(/locations\/([^/]+)/)?.[1] || String(name || "").trim();
+}
+export function isLocationActiveForManager(manager, locationId) {
+  const wanted = locationIdOf(locationId);
+  return Boolean(manager && wanted && (manager.activeLocationIds || []).some((id) => locationIdOf(id) === wanted));
 }
 
 // Ativa ficha respeitando a trava mensal. Retorna {ok} ou {ok:false,message}.
 export function activateLocation(manager, locationId, now = new Date()) {
-  const id = String(locationId);
-  manager.activeLocationIds = manager.activeLocationIds || [];
+  const id = locationIdOf(locationId);
+  manager.activeLocationIds = [...new Set((manager.activeLocationIds || []).map(locationIdOf).filter(Boolean))];
   if (manager.activeLocationIds.includes(id)) return { ok: true, already: true };
   const month = monthKey(now);
   manager.monthUsage = manager.monthUsage || {};
   const usage = manager.monthUsage[month] = manager.monthUsage[month] || [];
-  const counted = usage.some((u) => u.locationId === id);
+  const counted = usage.some((u) => locationIdOf(u.locationId) === id);
   const quota = managerQuota(manager, now);
   if (!counted && quota.usedThisMonth >= quota.limit) {
     return { ok: false, message: "Limite do plano atingido neste mês: " + quota.usedThisMonth + " de " + quota.limit + " fichas. Desativar não devolve a vaga do mês. Libere uma vaga adicional ou peça aumento de plano." };
@@ -107,14 +108,14 @@ export function activateLocation(manager, locationId, now = new Date()) {
 // Desativa ficha. Folga de 24h: se ativou ha menos de 24h e nao operou,
 // devolve a vaga do mes (erro de clique). Depois disso, vaga fica consumida.
 export function deactivateLocation(manager, locationId, now = new Date()) {
-  const id = String(locationId);
-  manager.activeLocationIds = (manager.activeLocationIds || []).filter((x) => x !== id);
+  const id = locationIdOf(locationId);
+  manager.activeLocationIds = [...new Set((manager.activeLocationIds || []).map(locationIdOf).filter(Boolean))].filter((x) => x !== id);
   const month = monthKey(now);
   const usage = manager.monthUsage?.[month] || [];
-  const entry = usage.find((u) => u.locationId === id);
+  const entry = usage.find((u) => locationIdOf(u.locationId) === id);
   let refunded = false;
   if (entry && now.getTime() - new Date(entry.activatedAt).getTime() < 24 * 60 * 60 * 1000) {
-    manager.monthUsage[month] = usage.filter((u) => u.locationId !== id);
+    manager.monthUsage[month] = usage.filter((u) => locationIdOf(u.locationId) !== id);
     refunded = true;
   }
   return { ok: true, refunded };

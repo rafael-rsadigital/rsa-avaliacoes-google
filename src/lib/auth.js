@@ -1,5 +1,5 @@
-import { hasValidSession, signState, verifyState } from "./google.js";
-import { findManagerById } from "./managers.js";
+import { hasValidSession, listGoogleOAuthAccounts, signState, verifyState } from "./google.js";
+import { findManagerById, isLocationActiveForManager, locationIdOf } from "./managers.js";
 export { findManagerById as getManagerById };
 
 // Ator da requisicao: Rafael (sessao central) ou gestor (sessao propria).
@@ -47,19 +47,27 @@ export function accountBelongsToActor(actor, account) {
   if (!filter) return true;
   return filter.accountKeys.includes(account.id) || filter.accountLabels.includes(account.label);
 }
+export function actorAccountScope(actor) {
+  return actor?.type === "manager" ? actorAccountFilter(actor) : null;
+}
 
 // Confere se o ator pode operar a ficha. Owner: sim. Gestor: ficha ativa
 // dele e conta vinculada a ele. Retorna mensagem de recusa generica ou null.
-export function actorLocationRefusal(actor, { accountKey, locationName } = {}) {
+export async function actorLocationRefusal(actor, { accountKey, locationName } = {}) {
   if (!actor) return "Entre na Central para continuar.";
   if (actor.type === "owner") return null;
   const m = actor.manager;
-  const locationId = String(locationName || "").match(/locations\/([^/]+)/)?.[1] || "";
-  if (locationId && !(m.activeLocationIds || []).includes(locationId)) {
+  const locationId = locationIdOf(locationName);
+  if (locationId && !isLocationActiveForManager(m, locationId)) {
     return "Ficha não encontrada ou sem acesso.";
   }
   if (accountKey && !(m.accountKeys || []).includes(accountKey)) {
-    return "Ficha não encontrada ou sem acesso.";
+    // Reconectar cria uma conexão nova; a identificação vinculada continua
+    // valendo, como no MCP. Só aceita se a conexão for dessa identificação.
+    const account = (await listGoogleOAuthAccounts()).find((a) => a.id === accountKey);
+    if (!account || !(m.accountLabels || []).includes(account.label)) {
+      return "Ficha não encontrada ou sem acesso.";
+    }
   }
   return null;
 }

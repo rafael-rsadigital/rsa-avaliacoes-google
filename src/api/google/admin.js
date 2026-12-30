@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { createManagerKey, setManagerKeysActive } from "../../lib/managerKeys.js";
 import { randomBytes } from "node:crypto";
-import { getActor, accountBelongsToActor, actorLocationRefusal } from "../../lib/auth.js";
+import { getActor, accountBelongsToActor, actorAccountScope, actorLocationRefusal } from "../../lib/auth.js";
 import { getManagers, saveManagers, publicManager, hashToken, activateLocation, deactivateLocation, managerQuota, monthKey, logActivity, getActivities, locationIdOf } from "../../lib/managers.js";
 import {
   listGoogleOAuthAccounts,
   getGoogleAccessToken,
   listGoogleLocations,
+  listLocationsAcrossAccounts,
   hasValidSession,
   safeEqual,
   signState,
@@ -395,15 +396,37 @@ export default async function handler(req, res) {
       if (["create-location", "invite-link", "create-manager-key"].includes(body.action)) {
         return res.status(403).json({ message: "Sem acesso." });
       }
-      if (body.accountKey || body.locationId || body.locationName) {
-        const refusal = actorLocationRefusal(actor, { accountKey: body.accountKey, locationName: body.locationName || body.locationId });
+      // Ativar/desativar é justamente o passo que muda a ficha de estado:
+      // não pode passar pela trava de ficha ativa. A conferência de que a
+      // ficha pertence a uma conta do gestor acontece no próprio caso.
+      if (!["manager-activate", "manager-deactivate"].includes(body.action) &&
+          (body.accountKey || body.locationId || body.locationName)) {
+        const refusal = await actorLocationRefusal(actor, { accountKey: body.accountKey, locationName: body.locationName || body.locationId });
         if (refusal) return res.status(403).json({ message: refusal });
       }
     }
     switch (body.action) {
-      case "accounts":
-        result = { status: 200, data: { accounts: (await listAccounts()).filter((a) => accountBelongsToActor(actor, a)) } };
+      case "accounts": {
+        let accounts = (await listAccounts()).filter((a) => accountBelongsToActor(actor, a));
+        if (actor?.type === "manager") {
+          // Uma linha por identificação: conexão válida mais recente vence;
+          // antiga vencida some quando outra da mesma identificação responde.
+          const byLabel = new Map();
+          for (const account of accounts) {
+            const current = byLabel.get(account.label);
+            const stamp = String(account.updatedAt || account.createdAt || "");
+            const currentStamp = String(current?.updatedAt || current?.createdAt || "");
+            if (!current ||
+                (account.status === "connected" && current.status !== "connected") ||
+                (account.status === current.status && stamp > currentStamp)) {
+              byLabel.set(account.label, account);
+            }
+          }
+          accounts = [...byLabel.values()];
+        }
+        result = { status: 200, data: { accounts } };
         break;
+      }
       case "audit":
         result = await auditLocation(body);
         break;
@@ -587,18 +610,17 @@ export default async function handler(req, res) {
       }
       case "manager-available": {
         if (actor?.type !== "manager") { result = { status: 403, data: { message: "Sem acesso." } }; break; }
-        const accounts = (await listGoogleOAuthAccounts()).filter((a) => accountBelongsToActor(actor, a));
-        const available = [];
-        for (const account of accounts) {
-          try {
-            const token = await getGoogleAccessToken(account.id);
-            const locations = await listGoogleLocations(token);
-            for (const location of locations) {
-              available.push({ locationId: locationIdOf(location.name), name: location.name, title: location.title, address: location.address || null, accountKey: account.id, accountLabel: account.label, active: (actor.manager.activeLocationIds || []).includes(locationIdOf(location.name)) });
-            }
-          } catch (error) {
-            available.push({ accountKey: account.id, accountLabel: account.label, error: "Conta precisa reconectar." });
-          }
+        const { locations, perAccount } = await listLocationsAcrossAccounts(false, {
+          accountScope: actorAccountScope(actor)
+        });
+        const active = new Set((actor.manager.activeLocationIds || []).map(locationIdOf).filter(Boolean));
+        const available = locations.map((location) => ({
+          locationId: locationIdOf(location.name), name: location.name, title: location.title,
+          address: location.address || null, accountKey: location.accountKey,
+          accountLabel: location.accountLabel, active: active.has(locationIdOf(location.name))
+        }));
+        for (const { account, error } of perAccount) {
+          if (error) available.push({ accountKey: account.id, accountLabel: account.label, error: "Conta precisa reconectar." });
         }
         result = { status: 200, data: { available, quota: managerQuota(actor.manager) } };
         break;
@@ -611,16 +633,11 @@ export default async function handler(req, res) {
         const locationId = locationIdOf(body.locationId || body.locationName || "");
         if (!locationId) { result = { status: 400, data: { message: "Ficha inválida." } }; break; }
         if (body.action === "manager-activate") {
-          // so ativa ficha que uma conta dele enxerga
-          const accounts = (await listGoogleOAuthAccounts()).filter((a) => accountBelongsToActor(actor, a));
-          let seen = false;
-          for (const account of accounts) {
-            try {
-              const token = await getGoogleAccessToken(account.id);
-              const locations = await listGoogleLocations(token);
-              if (locations.some((l) => locationIdOf(l.name) === locationId)) { seen = true; break; }
-            } catch {}
-          }
+          // so ativa ficha que a conexao valida dele enxerga
+          const { locations } = await listLocationsAcrossAccounts(false, {
+            accountScope: actorAccountScope(actor)
+          });
+          const seen = locations.some((l) => locationIdOf(l.name) === locationId);
           if (!seen) { result = { status: 404, data: { message: "Ficha não encontrada ou sem acesso." } }; break; }
           const outcome = activateLocation(manager, locationId);
           if (!outcome.ok) { result = { status: 409, data: { message: outcome.message, quota: managerQuota(manager) } }; break; }
