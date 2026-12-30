@@ -491,24 +491,6 @@
       doc.append(plans);
     }
 
-    if (content.paymentText || content.paymentOptionsText || (content.plans || []).length) {
-      const payment = section("Formas de pagamento");
-      payment.id = "pagamento";
-      payment.append(choiceBox);
-      const options = lines(content.paymentOptionsText);
-      if (options.length) {
-        const list = el("div", "proposal-payment-list");
-        options.forEach(option => {
-          const row = el("div", "proposal-payment-row");
-          const separator = option.includes("|") ? "|" : ",";
-          const [value, ...rest] = option.split(separator);
-          row.append(el("strong", "", value.trim()));
-          if (rest.length) row.append(el("span", "", rest.join(separator).trim()));
-          list.append(row);
-        });
-        payment.append(list);
-      }
-  
     {
       const others = section("Outras oportunidades");
       others.append(el("p", "", "Além do trabalho no Google, também indico maquininhas de cartão para a empresa vender com taxas melhores. Toque para conhecer cada uma:"));
@@ -536,6 +518,24 @@
       doc.append(payment);
     }
 
+    if (content.paymentText || content.paymentOptionsText || (content.plans || []).length) {
+      const payment = section("Formas de pagamento");
+      payment.id = "pagamento";
+      payment.append(choiceBox);
+      const options = lines(content.paymentOptionsText);
+      if (options.length) {
+        const list = el("div", "proposal-payment-list");
+        options.forEach(option => {
+          const row = el("div", "proposal-payment-row");
+          const separator = option.includes("|") ? "|" : ",";
+          const [value, ...rest] = option.split(separator);
+          row.append(el("strong", "", value.trim()));
+          if (rest.length) row.append(el("span", "", rest.join(separator).trim()));
+          list.append(row);
+        });
+        payment.append(list);
+      }
+  
     if ((content.faq || []).length) {
       const faq = section("Perguntas frequentes");
       const list = el("div", "proposal-faq");
