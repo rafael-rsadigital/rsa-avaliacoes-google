@@ -368,3 +368,8 @@ body{background:var(--bg);color:var(--text)}
   .app-content,.wrap,.panel,.health-panel{margin:0!important;padding:0!important;box-shadow:none!important;border:none!important;width:100%!important}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
+@media(max-width:640px){
+  .cutoff-box{flex-direction:column;align-items:stretch}
+  .cutoff-box>*{width:100%;flex:1 1 auto;min-height:48px;font-size:16px}
+  .cutoff-box label{min-height:auto}
+}
