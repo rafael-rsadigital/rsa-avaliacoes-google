@@ -450,9 +450,23 @@
         if (selectedPayment) { cta.target = "_blank"; cta.rel = "noopener";
           cta.addEventListener("click", (event) => {
             event.preventDefault();
-            const also = window.confirm("Gostaria de falar também sobre maquininha de cartão?\n\nOK = sim, falar também sobre maquininha\nCancelar = não, apenas a proposta inicial");
-            const finalMessage = also ? message + " Também quero falar sobre maquininha de cartão." : message;
-            window.open("https://wa.me/" + digits + "?text=" + encodeURIComponent(finalMessage), "_blank", "noopener");
+            const overlay = el("div", "proposal-modal-overlay");
+            const modal = el("div", "proposal-modal");
+            modal.append(el("p", "", "Gostaria de falar também sobre maquininha de cartão?"));
+            const row = el("div", "proposal-modal-row");
+            const yes = el("button", "proposal-modal-yes", "Sim");
+            const no = el("button", "proposal-modal-no", "Não");
+            const go = (also) => {
+              overlay.remove();
+              const finalMessage = also ? message + " Também quero falar sobre maquininha de cartão." : message;
+              window.open("https://wa.me/" + digits + "?text=" + encodeURIComponent(finalMessage), "_blank", "noopener");
+            };
+            yes.addEventListener("click", () => go(true));
+            no.addEventListener("click", () => go(false));
+            row.append(yes, no);
+            modal.append(row);
+            overlay.append(modal);
+            document.body.append(overlay);
           });
         }
         choiceBox.append(cta);
@@ -507,7 +521,7 @@
       ].forEach(product => {
         const card = el("a", "proposal-product");
         card.href = product.url; card.target = "_blank"; card.rel = "noopener";
-        card.innerHTML = '<img class="proposal-product-logo logo-' + product.name.toLowerCase() + '" src="' + product.logo + '" alt="' + product.name + '" loading="lazy"><strong>' + product.name + '</strong><small>' + product.note + '</small>';
+        card.innerHTML = '<img class="proposal-product-logo logo-' + product.name.toLowerCase() + '" src="' + product.logo + '" alt="' + product.name + '" loading="lazy">' + (product.name === "PagBank" ? '<strong>PagBank</strong>' : '') + '<small>' + product.note + '</small>';
         grid.append(card);
       });
       others.append(grid);
