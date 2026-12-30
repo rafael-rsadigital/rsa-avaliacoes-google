@@ -145,6 +145,61 @@
       doc.append(about);
     }
 
+    if (content.insightText || content.opportunitiesText) {
+      const insight = section(content.insightTitle || "O que eu vi no seu perfil do Google");
+      paragraphs(insight, content.insightText);
+      const opportunityItems = lines(content.opportunitiesText);
+      if (opportunityItems.length) {
+        insight.append(el("h3", "proposal-topic", "O que eu faria primeiro"));
+        const timeline = el("ol", "proposal-timeline");
+        opportunityItems.forEach((item, index) => {
+          const step = el("li");
+          step.append(el("span", "proposal-timeline-step", String(index + 1)));
+          step.append(el("span", "", item));
+          timeline.append(step);
+        });
+        insight.append(timeline);
+      }
+
+      const report = content.analysisReport;
+      if (report && report.items) {
+        insight.append(el("h3", "proposal-topic", "Saúde do Perfil da Empresa no Google"));
+        const gauge = el("div", "proposal-analysis-gauge");
+        gauge.innerHTML = '<svg width="240" height="140" viewBox="0 0 260 150">' +
+          '<path d="M30 130 A100 100 0 0 1 86 44" fill="none" stroke="#ef4444" stroke-width="22"/>' +
+          '<path d="M92 41 A100 100 0 0 1 168 41" fill="none" stroke="#f59e0b" stroke-width="22"/>' +
+          '<path d="M174 44 A100 100 0 0 1 230 130" fill="none" stroke="#22c55e" stroke-width="22"/>' +
+          '<line x1="130" y1="130" x2="' + (130 + 82 * Math.cos(Math.PI * (1 - report.score / 100))) + '" y2="' + (130 - 82 * Math.sin(Math.PI * (1 - report.score / 100))) + '" stroke="#111827" stroke-width="4"/>' +
+          '<circle cx="130" cy="130" r="8" fill="#111827"/></svg>' +
+          '<div class="proposal-analysis-score">' + report.score + '</div>' +
+          '<p>Pontuação da ficha · ' + report.band + (report.facts?.rating ? ' · ' + String(report.facts.rating).replace(".", ",") + '★ · ' + report.facts.reviews + ' avaliações' : '') + '</p>';
+        insight.append(gauge);
+        [...new Set(report.items.map(i => i.pillar))].forEach(pillar => {
+          insight.append(el("h3", "proposal-topic", pillar));
+          report.items.filter(i => i.pillar === pillar).forEach(item => {
+            const row = el("div", "proposal-analysis-item");
+            row.innerHTML = '<strong>' + item.label + '</strong> · ' + item.points + '/' + item.max + ' · ' + item.detail +
+              '<div class="proposal-analysis-bar"><span style="left:calc(' + Math.round(item.points / item.max * 100) + '% - 2px)"></span></div>' +
+              (item.fix ? '<small>Corrigir: ' + item.fix + '</small>' : '');
+            insight.append(row);
+          });
+        });
+        if (report.competitorReviews) {
+          insight.append(el("h3", "proposal-topic", 'Concorrentes para "' + report.competitorReviews.keyword + '"'));
+          insight.append(el("p", "", 'Média do segmento: ' + report.competitorReviews.average + ' avaliações · posição ' + report.competitorReviews.position + ' de ' + report.competitorReviews.total + ' em quantidade de avaliações.'));
+          const maxReviews = Math.max(...report.competitorReviews.top3.map(r => r.reviews), 1);
+          report.competitorReviews.top3.forEach((rival, index) => {
+            const row = el("div", "proposal-rival" + (rival.isTarget ? " is-target" : ""));
+            row.innerHTML = '<span class="proposal-rival-name">' + (index + 1) + 'º ' + rival.name + '</span>' +
+              '<span class="proposal-rival-track"><span style="width:' + Math.round(rival.reviews / maxReviews * 100) + '%;background:' + (rival.isTarget ? '#dc2626' : '#2563eb') + '"></span></span>' +
+              '<strong>' + rival.reviews + (rival.rating !== null ? ' · ' + String(rival.rating).replace(".", ",") + '★' : '') + '</strong>';
+            insight.append(row);
+          });
+        }
+      }
+      doc.append(insight);
+    }
+
     if ((content.testimonials || []).length || (content.videos || []).length) {
       const testimonials = section("Depoimentos da RSA Digital extraídos do Google");
       testimonials.id = "depoimentos";
@@ -161,7 +216,7 @@
         const carousel = el("div", "proposal-carousel");
         const track = el("div", "proposal-carousel-track");
         const avatarColors = ["#7b1fa2", "#1565c0", "#00838f", "#2e7d32", "#ef6c00", "#c62828", "#4527a0", "#00695c"];
-        content.testimonials.slice(0, 6).forEach(item => {
+        content.testimonials.forEach(item => {
           const card = el("article", "proposal-review");
           const head = el("div", "proposal-review-head");
           const name = String(item.name || "Cliente RSA Digital");
@@ -261,60 +316,6 @@
         testimonials.append(cards);
       }
       doc.append(testimonials);
-    }
-
-    if (content.insightText || content.opportunitiesText) {
-      const insight = section(content.insightTitle || "O que eu vi no seu perfil do Google");
-      paragraphs(insight, content.insightText);
-      const opportunityItems = lines(content.opportunitiesText);
-      if (opportunityItems.length) {
-        insight.append(el("h3", "proposal-topic", "O que eu faria primeiro"));
-        const timeline = el("ol", "proposal-timeline");
-        opportunityItems.forEach((item, index) => {
-          const step = el("li");
-          step.append(el("span", "proposal-timeline-step", String(index + 1)));
-          step.append(el("span", "", item));
-          timeline.append(step);
-        });
-        insight.append(timeline);
-      }
-
-      const report = content.analysisReport;
-      if (report && report.items) {
-        const gauge = el("div", "proposal-analysis-gauge");
-        gauge.innerHTML = '<svg width="240" height="140" viewBox="0 0 260 150">' +
-          '<path d="M30 130 A100 100 0 0 1 86 44" fill="none" stroke="#ef4444" stroke-width="22"/>' +
-          '<path d="M92 41 A100 100 0 0 1 168 41" fill="none" stroke="#f59e0b" stroke-width="22"/>' +
-          '<path d="M174 44 A100 100 0 0 1 230 130" fill="none" stroke="#22c55e" stroke-width="22"/>' +
-          '<line x1="130" y1="130" x2="' + (130 + 82 * Math.cos(Math.PI * (1 - report.score / 100))) + '" y2="' + (130 - 82 * Math.sin(Math.PI * (1 - report.score / 100))) + '" stroke="#111827" stroke-width="4"/>' +
-          '<circle cx="130" cy="130" r="8" fill="#111827"/></svg>' +
-          '<div class="proposal-analysis-score">' + report.score + '</div>' +
-          '<p>Pontuação da ficha · ' + report.band + (report.facts?.rating ? ' · ' + String(report.facts.rating).replace(".", ",") + '★ · ' + report.facts.reviews + ' avaliações' : '') + '</p>';
-        insight.append(gauge);
-        [...new Set(report.items.map(i => i.pillar))].forEach(pillar => {
-          insight.append(el("h3", "proposal-topic", pillar));
-          report.items.filter(i => i.pillar === pillar).forEach(item => {
-            const row = el("div", "proposal-analysis-item");
-            row.innerHTML = '<strong>' + item.label + '</strong> · ' + item.points + '/' + item.max + ' · ' + item.detail +
-              '<div class="proposal-analysis-bar"><span style="left:calc(' + Math.round(item.points / item.max * 100) + '% - 2px)"></span></div>' +
-              (item.fix ? '<small>Corrigir: ' + item.fix + '</small>' : '');
-            insight.append(row);
-          });
-        });
-        if (report.competitorReviews) {
-          insight.append(el("h3", "proposal-topic", 'Concorrentes para "' + report.competitorReviews.keyword + '"'));
-          insight.append(el("p", "", 'Média do segmento: ' + report.competitorReviews.average + ' avaliações · posição ' + report.competitorReviews.position + ' de ' + report.competitorReviews.total + ' em quantidade de avaliações.'));
-          const maxReviews = Math.max(...report.competitorReviews.top3.map(r => r.reviews), 1);
-          report.competitorReviews.top3.forEach((rival, index) => {
-            const row = el("div", "proposal-rival" + (rival.isTarget ? " is-target" : ""));
-            row.innerHTML = '<span class="proposal-rival-name">' + (index + 1) + 'º ' + rival.name + '</span>' +
-              '<span class="proposal-rival-track"><span style="width:' + Math.round(rival.reviews / maxReviews * 100) + '%;background:' + (rival.isTarget ? '#dc2626' : '#2563eb') + '"></span></span>' +
-              '<strong>' + rival.reviews + (rival.rating !== null ? ' · ' + String(rival.rating).replace(".", ",") + '★' : '') + '</strong>';
-            insight.append(row);
-          });
-        }
-      }
-      doc.append(insight);
     }
 
     if (content.websiteText) {
@@ -442,7 +443,14 @@
         cta.href = selectedPayment
           ? "https://wa.me/" + digits + "?text=" + encodeURIComponent(message)
           : "#pagamento";
-        if (selectedPayment) { cta.target = "_blank"; cta.rel = "noopener"; }
+        if (selectedPayment) { cta.target = "_blank"; cta.rel = "noopener";
+          cta.addEventListener("click", (event) => {
+            event.preventDefault();
+            const also = window.confirm("Gostaria de falar também sobre maquininha de cartão?\n\nOK = sim, falar também sobre maquininha\nCancelar = não, apenas a proposta inicial");
+            const finalMessage = also ? message + " Também quero falar sobre maquininha de cartão." : message;
+            window.open("https://wa.me/" + digits + "?text=" + encodeURIComponent(finalMessage), "_blank", "noopener");
+          });
+        }
         choiceBox.append(cta);
       }
     }
@@ -500,7 +508,27 @@
         });
         payment.append(list);
       }
-      if (content.paymentText) {
+  
+    {
+      const others = section("Outras oportunidades");
+      others.append(el("p", "", "Além do trabalho no Google, também indico maquininhas de cartão para a empresa vender com taxas melhores. Toque para conhecer cada uma:"));
+      const grid = el("div", "proposal-products");
+      [
+        { name: "PagBank", note: "Fale comigo no WhatsApp", url: "https://wa.me/" + String(content.whatsapp || "").replace(/\D/g, "") + "?text=" + encodeURIComponent("Olá Rafael, quero saber mais sobre a maquininha PagBank.") },
+        { name: "Ton", note: "Ver maquininhas Ton", url: "https://www.ton.com.br/catalogo?referrer=8BB39E8F-39E4-4D27-ACFD-E6CA8602093C&userAnticipation=0&utm_medium=invite_share&utm_source=revendedor" },
+        { name: "SumUp", note: "Ver maquininhas SumUp", url: "https://www.sumup.com/pt-br/invite/?fbuy_ref_code=REF-TTdFQ0FaQ1Y&share_id=tq1qc4J_cxiaaic" },
+        { name: "InfinitePay", note: "Ver maquininha InfinitePay", url: "https://buy.infinitepay.io/v2/smart?rid=rafakel_sa" }
+      ].forEach(product => {
+        const card = el("a", "proposal-product");
+        card.href = product.url; card.target = "_blank"; card.rel = "noopener";
+        card.innerHTML = '<span class="proposal-product-icon">▣</span><strong>' + product.name + '</strong><small>' + product.note + '</small>';
+        grid.append(card);
+      });
+      others.append(grid);
+      doc.append(others);
+    }
+
+    if (content.paymentText) {
         const notes = el("div", "proposal-payment-notes");
         paragraphs(notes, content.paymentText);
         payment.append(notes);

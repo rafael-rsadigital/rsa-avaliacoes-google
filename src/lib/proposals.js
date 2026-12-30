@@ -189,7 +189,8 @@ function sanitizeTestimonial(item = {}) {
     name: cleanProposalText(item.name, 160),
     rating: cleanInteger(item.rating, 1, 5, 5),
     text: cleanProposalText(item.text, 3000),
-    date: cleanProposalText(item.date, 40)
+    date: cleanProposalText(item.date, 40),
+    photoUrl: cleanUrl(item.photoUrl)
   };
 }
 
@@ -231,7 +232,7 @@ export function defaultTemplates() {
     websiteTitle: "Por que um site muda o jogo",
     websiteText: "O Perfil da Empresa capta quem já está procurando no Google e precisa decidir rápido. O site complementa esse trabalho: é um espaço próprio da sua empresa, com páginas para cada serviço e cidade atendida, conteúdo que ajuda a aparecer em novas buscas e uma apresentação mais completa para quem vem do Instagram, de indicação ou de anúncio.\n\nNa prática, a ficha no Google ajuda você a ser encontrado. O site ajuda você a ser escolhido, porque mostra especialidade, experiência, depoimentos e caminhos claros para pedir orçamento. Juntos, eles reduzem a dependência de um único canal e diferenciam a sua empresa de concorrentes que têm apenas uma ficha incompleta ou apenas rede social.",
     aboutTitle: "Prazer, eu sou Rafael Assis",
-    aboutText: "Sou consultor digital e ajudo negócios locais a serem encontrados, bem avaliados e escolhidos no Google. Meu método combina Perfil da Empresa, site, SEO para Instagram e NPS Inteligente, sempre com foco no básico bem feito e em resultado prático para a rotina da empresa.\n\nNa RSA Digital Consultoria, eu acompanho a implantação de perto, explico cada etapa em linguagem simples e organizo a presença digital para ela trabalhar a favor das vendas, sem depender de sorte ou de postagem aleatória.",
+    aboutText: "Sou formado em Administração de Empresas e atuei por nove anos no segmento bancário, no atendimento direto a pequenas e médias empresas. Nesse período, acompanhei de perto a história e os desafios de muitos negócios.\n\nSou casado com uma empreendedora do segmento de estética, por isso continuo vivenciando esses desafios no dia a dia. Na RSA Digital Consultoria, uno essa experiência ao trabalho digital para ajudar empresas a serem encontradas e escolhidas nas buscas do Google e nas respostas de ferramentas de Inteligência Artificial.",
     aboutPhotoUrl: "",
     plans: [
       {
@@ -642,7 +643,8 @@ export async function getRsaGoogleTestimonials() {
         name: cleanProposalText(review.reviewer, 160),
         rating: STAR_VALUES[review.starRating] || 5,
         text: cleanGoogleReviewText(review.comment),
-        date: cleanProposalText(review.createTime, 40)
+        date: cleanProposalText(review.createTime, 40),
+        photoUrl: cleanUrl(review.reviewerPhotoUrl)
       }))
       .filter(item => item.name && item.text)
   };
