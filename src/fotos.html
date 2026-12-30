@@ -41,6 +41,18 @@ a{color:#f0cf78}
 </p>
 <div class="grid" id="grid"></div>
 </div>
+<div class="card">
+<h2>Galeria no Google</h2>
+<p>O que já está publicado na ficha. Diferente dos arquivos acima, que são envios pelo link aguardando uso.</p>
+<p>
+<button data-source="all" class="gal-filter primary">Todas</button>
+<button data-source="merchant" class="gal-filter">Da empresa</button>
+<button data-source="customer" class="gal-filter">De clientes</button>
+<button id="galRefreshBtn">Atualizar galeria</button>
+</p>
+<p id="galStatus"></p>
+<div class="grid" id="galGrid"></div>
+</div>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script>
@@ -70,6 +82,7 @@ async function loadLocations() {
   }
   await loadPhotos();
   showLink();
+  loadGallery();
 }
 async function loadPhotos() {
   const loc = selectedLocation(); if (!loc) return;
@@ -107,7 +120,7 @@ async function loadPhotos() {
 function selectedPhotos() {
   return [...document.querySelectorAll("input[type=checkbox]:checked")].map(box => photos[Number(box.dataset.index)]);
 }
-$("locationSelect").addEventListener("change", () => { loadPhotos(); showLink(); });
+$("locationSelect").addEventListener("change", () => { loadPhotos(); showLink(); loadGallery(); });
 $("refreshBtn").onclick = loadPhotos;
 let currentLink = "";
 async function showLink() {
@@ -148,6 +161,70 @@ $("downloadBtn").onclick = async () => {
   a.download = "fotos-clientes.zip";
   a.click();
 };
+
+let gallerySource = "all";
+const CATEGORY_LABELS = { ADDITIONAL: "Adicional", EXTERIOR: "Exterior", INTERIOR: "Interior", PRODUCT: "Produto",
+  AT_WORK: "Em atividade", FOOD_AND_DRINK: "Comida e bebida", MENU: "Cardápio", COMMON_AREA: "Área comum",
+  ROOMS: "Ambientes", TEAMS: "Equipe", COVER: "Capa", PROFILE: "Perfil", LOGO: "Logotipo" };
+async function manageGallery(body) {
+  const loc = selectedLocation();
+  return api("/api/google/admin", { action: "location-content-manage", accountKey: loc.accountKey, locationName: loc.name, ...body });
+}
+async function loadGallery() {
+  const loc = selectedLocation(); if (!loc) return;
+  $("galStatus").textContent = "Carregando galeria do Google...";
+  try {
+    const data = await api("/api/google/admin", { action: "location-media-list", accountKey: loc.accountKey, locationName: loc.name, source: gallerySource });
+    $("galStatus").textContent = data.count + " mídia(s) neste filtro · " + data.total + " no total · " + data.customerCount + " de clientes.";
+    $("galGrid").innerHTML = "";
+    (data.media || []).slice(0, 120).forEach(item => {
+      const card = document.createElement("div"); card.className = "photo";
+      const isVideo = item.mediaFormat === "VIDEO";
+      card.innerHTML = (isVideo ? '<video controls preload="metadata"></video>' : '<img alt="">') +
+        '<p class="meta"></p><p><label>Categoria<br><select class="cat"></select></label></p>' +
+        '<button class="catBtn">Trocar categoria</button><button class="delBtn">Apagar da galeria</button>';
+      const media = card.querySelector(isVideo ? "video" : "img");
+      media.src = item.googleUrl || item.thumbnailUrl || item.sourceUrl || "";
+      card.querySelector(".meta").textContent =
+        (item.customer ? "Foto de cliente" + (item.attribution?.profileName ? " · " + item.attribution.profileName : "") : "Foto da empresa") +
+        (item.createTime ? " · " + new Date(item.createTime).toLocaleDateString("pt-BR") : "");
+      const select = card.querySelector(".cat");
+      select.innerHTML = Object.entries(CATEGORY_LABELS).map(([value, label]) =>
+        '<option value="' + value + '"' + (item.category === value ? " selected" : "") + '>' + label + '</option>').join("");
+      card.querySelector(".catBtn").onclick = async () => {
+        try {
+          const preview = await manageGallery({ kind: "media_category", mediaName: item.name, category: select.value, confirm: false });
+          if (!confirm("Trocar a categoria desta foto de " + (CATEGORY_LABELS[preview.before] || preview.before || "sem categoria") +
+            " para " + (CATEGORY_LABELS[preview.after] || preview.after) + "?")) return;
+          await manageGallery({ kind: "media_category", mediaName: item.name, category: select.value, confirm: true });
+          $("galStatus").textContent = "Categoria trocada no Google.";
+        } catch (error) { $("galStatus").textContent = error.message; }
+      };
+      card.querySelector(".delBtn").onclick = async () => {
+        try {
+          await manageGallery({ kind: "media_delete", mediaName: item.name, confirm: false });
+          if (!confirm("Apagar esta foto da galeria da ficha no Google? Não tem volta.")) return;
+          await manageGallery({ kind: "media_delete", mediaName: item.name, confirm: true });
+          card.remove();
+          $("galStatus").textContent = "Foto apagada da galeria.";
+        } catch (error) { $("galStatus").textContent = error.message; }
+      };
+      $("galGrid").appendChild(card);
+    });
+    if ((data.media || []).length > 120) $("galStatus").textContent += " Mostrando as 120 mais recentes.";
+  } catch (error) {
+    $("galStatus").textContent = error.message;
+  }
+}
+document.querySelectorAll(".gal-filter").forEach(btn => {
+  btn.onclick = () => {
+    gallerySource = btn.dataset.source;
+    document.querySelectorAll(".gal-filter").forEach(other => other.classList.toggle("primary", other === btn));
+    loadGallery();
+  };
+});
+$("galRefreshBtn").onclick = loadGallery;
+
 loadLocations().catch(error => $("status").textContent = error.message + " Entre na Central primeiro e volte para esta página.");
 </script>
 </body>

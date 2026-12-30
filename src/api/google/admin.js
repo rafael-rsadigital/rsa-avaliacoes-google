@@ -16,6 +16,7 @@ import {
   previewOrAddGoogleLocationServices,
   searchGoogleCategories,
   listGoogleMedia,
+  listGoogleLocalPosts,
   hasValidSession,
   safeEqual,
   signState,
@@ -346,6 +347,9 @@ async function locationProfile(body, actor) {
     data = await previewOrReviewGoogleLocationUpdates(token, locationName, body, body.confirm === true);
   } else if (body.action === "location-content-manage") {
     data = await previewOrManageGoogleContent(token, locationName, body, body.confirm === true);
+  } else if (body.action === "location-posts-list") {
+    const posts = await listGoogleLocalPosts(token, locationName);
+    data = { count: posts.length, posts: posts.slice(0, 20) };
   } else if (body.action === "location-media-list") {
     const media = await listGoogleMedia(token, locationName);
     const source = ["customer", "merchant"].includes(body.source) ? body.source : "all";
@@ -574,7 +578,7 @@ export default async function handler(req, res) {
     "location-categories-update", "location-services-update", "location-services-add",
     "location-profile", "location-attributes-update", "location-place-actions",
     "location-fields-update", "location-admins", "location-verification",
-    "location-google-updates", "location-content-manage", "location-media-list",
+    "location-google-updates", "location-content-manage", "location-media-list", "location-posts-list",
     "profile-events", "notification-setting"
   ]);
   const publicActions = new Set(["performance-report-public", "proposal-public"]);
@@ -709,6 +713,7 @@ export default async function handler(req, res) {
       case "location-google-updates":
       case "location-content-manage":
       case "location-media-list":
+      case "location-posts-list":
         result = await locationProfile(body, actor);
         break;
       case "profile-events":

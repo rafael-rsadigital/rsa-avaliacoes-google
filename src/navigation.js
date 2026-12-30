@@ -342,6 +342,74 @@
         cutoffDate.value = "";
         cutoffMsg.textContent = "Corte removido.";
       });
+      // Edições do Google aguardando revisão e alertas em tempo real da
+      // ficha. Só aparecem quando há algo; aceitar/recusar passa por prévia.
+      const updatesBox = document.createElement("div");
+      content.append(updatesBox);
+      const adminCall = async (action, extra = {}) => {
+        const response = await fetch("/api/google/admin", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action, accountKey: row.accountKey, locationName: row.name, ...extra })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.message || "Não foi possível concluir.");
+        return data;
+      };
+      const escHtml = value => String(value ?? "").replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+      const shortValue = value => {
+        const text = typeof value === "string" ? value : JSON.stringify(value ?? "");
+        return text.length > 140 ? text.slice(0, 140) + "..." : text;
+      };
+      adminCall("location-profile", { sections: ["googleUpdates"] }).then(details => {
+        const updates = details.googleUpdates || {};
+        if (!updates.hasUpdates) return;
+        const fields = updates.diffMask || [];
+        const box = document.createElement("div");
+        box.innerHTML = '<div class="dash-section-title">Edições do Google para revisar</div>' +
+          '<div class="cutoff-box"><p>O Google ou um usuário sugeriu mudanças nesta ficha. Aceitar grava os valores sugeridos; recusar mantém os da empresa.</p>' +
+          '<ul style="margin:8px 0;padding-left:18px">' + fields.map(field =>
+            '<li><strong>' + escHtml(field) + '</strong><br>Empresa: ' + escHtml(shortValue(field.split(".").reduce((acc, key) => acc?.[key], updates.merchant))) +
+            '<br>Sugerido: ' + escHtml(shortValue(field.split(".").reduce((acc, key) => acc?.[key], updates.google))) + '</li>').join("") + '</ul>' +
+          '<button type="button" class="btn secondary upd-accept">Ver prévia para aceitar</button>' +
+          '<button type="button" class="btn secondary upd-reject">Ver prévia para recusar</button>' +
+          '<button type="button" class="btn primary upd-confirm" disabled>Confirmar</button>' +
+          '<span class="cutoff-msg upd-msg"></span></div>';
+        updatesBox.append(box);
+        const msg = box.querySelector(".upd-msg");
+        const confirmBtn = box.querySelector(".upd-confirm");
+        const wireDecision = (selector, decision, label) => {
+          box.querySelector(selector).addEventListener("click", async () => {
+            try {
+              const preview = await adminCall("location-google-updates", { decision, confirm: false });
+              msg.textContent = "Prévia para " + label + ": " + (preview.changes || []).map(c => c.field).join(", ") + ". Nada gravado ainda.";
+              confirmBtn.disabled = false;
+              confirmBtn.onclick = async () => {
+                try {
+                  await adminCall("location-google-updates", { decision, confirm: true });
+                  msg.textContent = decision === "accept" ? "Edições aceitas e gravadas." : "Edições recusadas; valores da empresa mantidos.";
+                  confirmBtn.disabled = true;
+                } catch (error) { msg.textContent = error.message; }
+              };
+            } catch (error) { msg.textContent = error.message; }
+          });
+        };
+        wireDecision(".upd-accept", "accept", "aceitar");
+        wireDecision(".upd-reject", "reject", "recusar");
+      }).catch(() => {});
+      adminCall("profile-events").then(data => {
+        const locationId = String(row.name || "").split("/locations/")[1] || "";
+        const events = (data.events || []).filter(event => event.locationId === locationId).slice(0, 8);
+        if (!events.length) return;
+        const labels = { NEW_REVIEW: "Avaliação nova", UPDATED_REVIEW: "Avaliação atualizada",
+          GOOGLE_UPDATE: "Edição do Google", NEW_CUSTOMER_MEDIA: "Foto ou vídeo de cliente",
+          DUPLICATE_LOCATION: "Ficha duplicada detectada", VOICE_OF_MERCHANT_UPDATED: "Verificação atualizada" };
+        const box = document.createElement("div");
+        box.innerHTML = '<div class="dash-section-title">Alertas em tempo real</div><div class="cutoff-box">' +
+          events.map(event => '<p style="margin:6px 0"><strong>' + escHtml(labels[event.type] || event.type) + '</strong> · ' +
+            escHtml(new Date(event.receivedAt).toLocaleString("pt-BR")) + '</p>').join("") + '</div>';
+        updatesBox.append(box);
+      }).catch(() => {});
+
       fetch("/api/google/admin", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -654,6 +722,267 @@
           ? "Prévia: entra [" + data.added.join(", ") + "] · a ficha vai de " + data.beforeCount +
             " para " + data.afterCount + " serviço(s), sem tirar nenhum atual."
           : "Esse serviço já está na ficha. Nada para adicionar.");
+        // Seções recolhíveis do restante do cadastro: dados, atributos,
+        // botões de ação, administradores e verificação. Tudo com a mesma
+        // prévia obrigatória antes de gravar.
+        const extraBox = document.createElement("div");
+        extraBox.innerHTML = '<p class="cutoff-msg">Carregando dados, atributos, botões de ação, administradores e verificação...</p>';
+        content.append(extraBox);
+        const sectionHtml = (title, inner) =>
+          '<details class="cutoff-box" style="margin-top:14px"><summary style="cursor:pointer;font-weight:700">' + title + '</summary>' +
+          '<div style="margin-top:10px">' + inner + '</div></details>';
+        const previewButtons = (key, label) =>
+          '<button type="button" class="btn secondary prof-' + key + '-preview">Ver prévia</button>' +
+          '<button type="button" class="btn primary prof-' + key + '-confirm" disabled>' + label + '</button>' +
+          '<span class="cutoff-msg prof-' + key + '-msg"></span>';
+        adminCall("location-profile").then(details => {
+          const f = details.fields || {};
+          const addr = f.storefrontAddress || {};
+          const opening = f.openInfo?.openingDate;
+          const openingValue = opening ? opening.year + "-" + String(opening.month).padStart(2, "0") + "-" + String(opening.day).padStart(2, "0") : "";
+          const special = f.specialHours?.specialHourPeriods || [];
+          const fmtDate = d => d ? String(d.day).padStart(2, "0") + "/" + String(d.month).padStart(2, "0") + "/" + d.year : "";
+          const placeInfos = f.serviceArea?.places?.placeInfos || [];
+          const fieldsHtml =
+            '<p>Alterar endereço, telefone ou site pode disparar nova revisão da ficha pelo Google. Só o campo que você mexer é enviado.</p>' +
+            '<label>Descrição da empresa<textarea class="companies-search prof-f-description" rows="4" maxlength="750">' + esc(f.profile?.description || "") + '</textarea></label>' +
+            '<label>Telefone principal<input type="text" class="companies-search prof-f-phone" value="' + esc(f.phoneNumbers?.primaryPhone || "") + '"></label>' +
+            '<label>Telefones adicionais, separados por vírgula<input type="text" class="companies-search prof-f-phones" value="' + esc((f.phoneNumbers?.additionalPhones || []).join(", ")) + '"></label>' +
+            '<label>Site<input type="text" class="companies-search prof-f-website" value="' + esc(f.websiteUri || "") + '" placeholder="https://..."></label>' +
+            '<label>Endereço<input type="text" class="companies-search prof-f-address" value="' + esc((addr.addressLines || []).join(", ")) + '"></label>' +
+            '<label>Bairro<input type="text" class="companies-search prof-f-neighborhood" value="' + esc(addr.sublocality || "") + '"></label>' +
+            '<label>Cidade<input type="text" class="companies-search prof-f-city" value="' + esc(addr.locality || "") + '"></label>' +
+            '<label>UF<input type="text" class="companies-search prof-f-state" value="' + esc(addr.administrativeArea || "") + '" maxlength="2"></label>' +
+            '<label>CEP<input type="text" class="companies-search prof-f-zip" value="' + esc(addr.postalCode || "") + '"></label>' +
+            '<label>Área de atendimento, um código de lugar do Google por linha' +
+            (placeInfos.length ? ' (hoje: ' + esc(placeInfos.map(p => p.placeName).join(" · ")) + ')' : '') +
+            '<textarea class="companies-search prof-f-area" rows="3">' + esc(placeInfos.map(p => p.placeId).join("\n")) + '</textarea></label>' +
+            '<label>Data de abertura<input type="date" class="companies-search prof-f-opening" value="' + openingValue + '"></label>' +
+            '<label>Situação<select class="companies-search prof-f-status">' +
+            '<option value="OPEN"' + (f.openInfo?.status !== "CLOSED_TEMPORARILY" ? " selected" : "") + '>Aberta</option>' +
+            '<option value="CLOSED_TEMPORARILY"' + (f.openInfo?.status === "CLOSED_TEMPORARILY" ? " selected" : "") + '>Temporariamente fechada</option></select></label>' +
+            '<p>Horários especiais de feriado hoje: ' + (special.length
+              ? esc(special.map(p => fmtDate(p.startDate) + (p.closed ? " fechado" : " " + fmtTime(p.openTime) + " às " + fmtTime(p.closeTime))).join(" · "))
+              : "nenhum") + '.</p>' +
+            '<label>Adicionar feriado<input type="date" class="companies-search prof-f-special-date"></label>' +
+            '<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="prof-f-special-closed" checked> Fechado neste dia</label>' +
+            '<label>Se abrir, das <input type="time" class="prof-f-special-from" value="09:00"> às <input type="time" class="prof-f-special-to" value="13:00"></label>' +
+            previewButtons("fields", "Gravar dados");
+
+          const attrs = details.attributes || {};
+          const attrControl = attr => {
+            const current = attr.current || null;
+            if (attr.valueType === "BOOL") {
+              const value = current?.values?.[0];
+              return '<label style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' + esc(attr.displayName) +
+                '<select class="companies-search prof-attr" data-name="' + esc(attr.name) + '" data-type="BOOL" data-current="' + (value === undefined ? "" : String(value)) + '">' +
+                '<option value=""' + (value === undefined ? " selected" : "") + '>Não informado</option>' +
+                '<option value="true"' + (value === true ? " selected" : "") + '>Sim</option>' +
+                '<option value="false"' + (value === false ? " selected" : "") + '>Não</option></select></label>';
+            }
+            if (attr.valueType === "URL") {
+              const value = current?.uriValues?.[0]?.uri || "";
+              return '<label>' + esc(attr.displayName) + '<input type="text" class="companies-search prof-attr" data-name="' + esc(attr.name) +
+                '" data-type="URL" data-current="' + esc(value) + '" value="' + esc(value) + '" placeholder="https://..."></label>';
+            }
+            if (attr.valueType === "REPEATED_ENUM") {
+              const chosen = new Set(current?.repeatedEnumValue?.setValues || []);
+              return '<div><strong>' + esc(attr.displayName) + '</strong><div style="display:flex;gap:10px;flex-wrap:wrap;margin:6px 0">' +
+                (attr.valueMetadata || []).map(option =>
+                  '<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" class="prof-attr-enum" data-name="' + esc(attr.name) +
+                  '" value="' + esc(option.value) + '"' + (chosen.has(option.value) ? " checked" : "") + '> ' + esc(option.displayName) + '</label>').join("") +
+                '</div></div>';
+            }
+            const value = current?.values?.[0] ?? "";
+            return '<label>' + esc(attr.displayName) + '<select class="companies-search prof-attr" data-name="' + esc(attr.name) +
+              '" data-type="ENUM" data-current="' + esc(value) + '"><option value="">Não informado</option>' +
+              (attr.valueMetadata || []).map(option =>
+                '<option value="' + esc(option.value) + '"' + (String(option.value) === String(value) ? " selected" : "") + '>' + esc(option.displayName) + '</option>').join("") +
+              '</select></label>';
+          };
+          const attrGroups = [...new Set((attrs.attributes || []).map(a => a.groupDisplayName || "Outros"))];
+          const attributesHtml = attrs.availableError && !(attrs.attributes || []).length
+            ? '<p>Não foi possível listar os atributos desta categoria agora: ' + esc(attrs.availableError) + '</p>'
+            : '<p>' + (attrs.configuredCount || 0) + ' de ' + (attrs.availableCount || 0) + ' atributos preenchidos. Só o que você mexer é enviado.</p>' +
+              attrGroups.map(group => '<div class="dash-section-title">' + esc(group) + '</div>' +
+                (attrs.attributes || []).filter(a => (a.groupDisplayName || "Outros") === group).map(attrControl).join("")).join("") +
+              previewButtons("attrs", "Gravar atributos");
+
+          const place = details.placeActions || {};
+          const placeLabels = { APPOINTMENT: "Agendar", ONLINE_APPOINTMENT: "Agendar online", DINING_RESERVATION: "Reservar mesa",
+            FOOD_ORDERING: "Pedir comida", FOOD_DELIVERY: "Delivery", FOOD_TAKEOUT: "Retirar no local",
+            SHOP_ONLINE: "Comprar online", SOLOPRENEUR_APPOINTMENT: "Agendar (autônomo)" };
+          const placeHtml = place.error
+            ? '<p>' + esc(place.error) + '</p>'
+            : '<p>Botões que aparecem na ficha levando para agendamento, reserva, pedido ou compra.</p>' +
+              ((place.links || []).length
+                ? '<ul style="margin:8px 0;padding-left:18px">' + place.links.map(link =>
+                    '<li>' + esc(placeLabels[link.placeActionType] || link.placeActionType) + ' · ' + esc(link.uri) +
+                    ' <button type="button" class="btn secondary prof-place-delete" data-name="' + esc(link.name) + '">Apagar</button></li>').join("") + '</ul>'
+                : '<p>Nenhum botão de ação ainda.</p>') +
+              '<label>Tipo de botão<select class="companies-search prof-place-type">' +
+              (place.types || []).map(t => '<option value="' + esc(t.placeActionType) + '">' + esc(placeLabels[t.placeActionType] || t.displayName) + '</option>').join("") +
+              '</select></label>' +
+              '<label>Link do botão<input type="text" class="companies-search prof-place-uri" placeholder="https://..."></label>' +
+              previewButtons("place", "Adicionar botão");
+
+          const admins = details.admins || {};
+          const adminsHtml = admins.error
+            ? '<p>' + esc(admins.error) + '</p>'
+            : '<p>Quem tem acesso à ficha no Google. Convite só vale depois que a pessoa aceita no e-mail dela.</p>' +
+              ((admins.admins || []).length
+                ? '<ul style="margin:8px 0;padding-left:18px">' + admins.admins.map(admin =>
+                    '<li>' + esc(admin.adminName || ("Conta " + String(admin.name || "").split("/").pop().slice(-6))) + ' · ' +
+                    (admin.role === "OWNER" ? "Proprietário" : admin.role === "MANAGER" ? "Gerente" : esc(admin.role)) +
+                    (admin.pendingInvitation ? " · convite pendente" : "") +
+                    ' <button type="button" class="btn secondary prof-admin-remove" data-name="' + esc(admin.name) + '">Remover</button></li>').join("") + '</ul>'
+                : '<p>Nenhum administrador listado.</p>') +
+              '<label>E-mail para convidar<input type="email" class="companies-search prof-admin-email" placeholder="nome@empresa.com.br"></label>' +
+              '<label>Papel<select class="companies-search prof-admin-role"><option value="MANAGER">Gerente</option><option value="OWNER">Proprietário</option></select></label>' +
+              previewButtons("admin", "Enviar convite");
+
+          const ver = details.verification || {};
+          const methodLabels = { ADDRESS: "Cartão postal no endereço", EMAIL: "E-mail", PHONE_CALL: "Ligação", SMS: "SMS", AUTO: "Automática" };
+          const verificationHtml =
+            '<p>' + (ver.hasVoiceOfMerchant === true
+              ? "Ficha verificada e sob controle da empresa."
+              : ver.hasVoiceOfMerchant === false
+                ? "Ficha sem verificação ativa. Escolha um método abaixo para iniciar."
+                : "Não foi possível confirmar a verificação agora.") + '</p>' +
+            (ver.stateError ? '<p>' + esc(ver.stateError) + '</p>' : '') +
+            ((ver.options || []).length
+              ? '<label>Método de verificação<select class="companies-search prof-ver-method">' +
+                ver.options.map(option => '<option value="' + esc(option.method) + '">' + esc(methodLabels[option.method] || option.method) + '</option>').join("") +
+                '</select></label>' + previewButtons("ver", "Iniciar verificação")
+              : '') +
+            ((ver.verifications || []).length
+              ? '<p>Verificações já iniciadas: ' + esc(ver.verifications.map(v => (methodLabels[v.method] || v.method) + " · " + (v.state || "")).join(" · ")) + '</p>' +
+                '<label>Código recebido pela empresa<input type="text" class="companies-search prof-ver-pin" inputmode="numeric"></label>' +
+                previewButtons("verpin", "Concluir com o código")
+              : '');
+
+          extraBox.innerHTML =
+            sectionHtml("Dados da ficha", fieldsHtml) +
+            sectionHtml("Atributos da ficha", attributesHtml) +
+            sectionHtml("Botões de ação", placeHtml) +
+            sectionHtml("Administradores", adminsHtml) +
+            sectionHtml("Verificação", verificationHtml);
+
+          wire(".prof-fields-preview", ".prof-fields-confirm", ".prof-fields-msg", () => {
+            const fields = {};
+            const changed = (key, value, current) => { if (String(value ?? "") !== String(current ?? "")) fields[key] = value; };
+            changed("description", content.querySelector(".prof-f-description").value.trim(), f.profile?.description || "");
+            changed("primaryPhone", content.querySelector(".prof-f-phone").value.trim(), f.phoneNumbers?.primaryPhone || "");
+            const phones = content.querySelector(".prof-f-phones").value.split(",").map(s => s.trim()).filter(Boolean);
+            if (phones.join("|") !== (f.phoneNumbers?.additionalPhones || []).join("|")) fields.additionalPhones = phones;
+            changed("websiteUri", content.querySelector(".prof-f-website").value.trim(), f.websiteUri || "");
+            const address = {
+              addressLines: [content.querySelector(".prof-f-address").value.trim()].filter(Boolean),
+              sublocality: content.querySelector(".prof-f-neighborhood").value.trim(),
+              locality: content.querySelector(".prof-f-city").value.trim(),
+              administrativeArea: content.querySelector(".prof-f-state").value.trim().toUpperCase(),
+              postalCode: content.querySelector(".prof-f-zip").value.trim()
+            };
+            if (JSON.stringify(address) !== JSON.stringify({
+              addressLines: addr.addressLines || [], sublocality: addr.sublocality || "",
+              locality: addr.locality || "", administrativeArea: addr.administrativeArea || "", postalCode: addr.postalCode || ""
+            })) fields.storefrontAddress = address;
+            const areaIds = content.querySelector(".prof-f-area").value.split("\n").map(s => s.trim()).filter(Boolean);
+            if (areaIds.join("|") !== placeInfos.map(p => p.placeId).join("|")) {
+              fields.serviceArea = { placeIds: areaIds, businessType: f.serviceArea?.businessType || "CUSTOMER_AND_BUSINESS_LOCATION" };
+            }
+            changed("openingDate", content.querySelector(".prof-f-opening").value, openingValue);
+            changed("status", content.querySelector(".prof-f-status").value, f.openInfo?.status || "OPEN");
+            const specialDate = content.querySelector(".prof-f-special-date").value;
+            if (specialDate) {
+              const [year, month, day] = specialDate.split("-").map(Number);
+              const period = { startDate: { year, month, day }, endDate: { year, month, day } };
+              if (content.querySelector(".prof-f-special-closed").checked) period.closed = true;
+              else {
+                period.openTime = parseTime(content.querySelector(".prof-f-special-from").value);
+                period.closeTime = parseTime(content.querySelector(".prof-f-special-to").value);
+              }
+              fields.specialHours = [...special, period];
+            }
+            if (!Object.keys(fields).length) throw new Error("Nada mudou nos dados da ficha.");
+            return { action: "location-fields-update", body: { fields } };
+          }, data => "Prévia: grava " + (data.updateMask || []).join(", ") + ". " + (data.warning || ""));
+
+          wire(".prof-attrs-preview", ".prof-attrs-confirm", ".prof-attrs-msg", () => {
+            const changedAttrs = [];
+            content.querySelectorAll(".prof-attr").forEach(control => {
+              if (String(control.value) === String(control.dataset.current ?? "")) return;
+              if (control.value === "") return;
+              changedAttrs.push({ name: control.dataset.name,
+                value: control.dataset.type === "BOOL" ? control.value === "true" : control.value.trim() });
+            });
+            const enumGroups = {};
+            content.querySelectorAll(".prof-attr-enum").forEach(box => {
+              enumGroups[box.dataset.name] = enumGroups[box.dataset.name] || [];
+              if (box.checked) enumGroups[box.dataset.name].push(box.value);
+            });
+            Object.entries(enumGroups).forEach(([name, values]) => {
+              const current = (attrs.attributes || []).find(a => a.name === name)?.current?.repeatedEnumValue?.setValues || [];
+              if (values.slice().sort().join("|") !== current.slice().sort().join("|")) {
+                changedAttrs.push({ name, value: values });
+              }
+            });
+            if (!changedAttrs.length) throw new Error("Nenhum atributo mudou.");
+            return { action: "location-attributes-update", body: { attributes: changedAttrs } };
+          }, data => "Prévia: " + data.changes.map(c => c.name.replace("attributes/", "")).join(", ") + ".");
+
+          wire(".prof-place-preview", ".prof-place-confirm", ".prof-place-msg", () => {
+            const uri = content.querySelector(".prof-place-uri").value.trim();
+            if (!uri) throw new Error("Informe o link do botão.");
+            return { action: "location-place-actions", body: { action: "create",
+              placeActionType: content.querySelector(".prof-place-type").value, uri } };
+          }, data => "Prévia: botão " + (placeLabels[data.placeActionType] || data.placeActionType) + " para " + data.uri + ".");
+          content.querySelectorAll(".prof-place-delete").forEach(btn => {
+            btn.addEventListener("click", async () => {
+              const msg = content.querySelector(".prof-place-msg");
+              try {
+                const preview = await adminCall("location-place-actions", { action: "delete", name: btn.dataset.name, confirm: false });
+                if (!confirm("Apagar o botão " + (placeLabels[preview.placeActionType] || preview.placeActionType) + " (" + preview.uri + ")?")) return;
+                await adminCall("location-place-actions", { action: "delete", name: btn.dataset.name, confirm: true });
+                msg.textContent = "Botão apagado. Reabra a aba Cadastro para conferir.";
+                btn.disabled = true;
+              } catch (error) { msg.textContent = error.message; }
+            });
+          });
+
+          wire(".prof-admin-preview", ".prof-admin-confirm", ".prof-admin-msg", () => {
+            const emailAddress = content.querySelector(".prof-admin-email").value.trim();
+            if (!emailAddress) throw new Error("Informe o e-mail para convidar.");
+            return { action: "location-admins", body: { action: "invite", emailAddress,
+              role: content.querySelector(".prof-admin-role").value } };
+          }, data => "Prévia: convite de " + (data.role === "OWNER" ? "proprietário" : "gerente") + " para " + data.emailAddress + ". " + (data.warning || ""));
+          content.querySelectorAll(".prof-admin-remove").forEach(btn => {
+            btn.addEventListener("click", async () => {
+              const msg = content.querySelector(".prof-admin-msg");
+              try {
+                const preview = await adminCall("location-admins", { action: "remove", name: btn.dataset.name, confirm: false });
+                if (!confirm("Remover este administrador (" + (preview.role || "") + ") da ficha?")) return;
+                await adminCall("location-admins", { action: "remove", name: btn.dataset.name, confirm: true });
+                msg.textContent = "Administrador removido. Reabra a aba Cadastro para conferir.";
+                btn.disabled = true;
+              } catch (error) { msg.textContent = error.message; }
+            });
+          });
+
+          wire(".prof-ver-preview", ".prof-ver-confirm", ".prof-ver-msg", () => ({
+            action: "location-verification",
+            body: { action: "start", method: content.querySelector(".prof-ver-method").value }
+          }), data => "Prévia: iniciar verificação por " + (methodLabels[data.method] || data.method) + ". " + (data.warning || ""));
+          wire(".prof-verpin-preview", ".prof-verpin-confirm", ".prof-verpin-msg", () => {
+            const pin = content.querySelector(".prof-ver-pin").value.trim();
+            if (!pin) throw new Error("Informe o código recebido pela empresa.");
+            const pending = (ver.verifications || []).find(v => !/COMPLETED|FAILED/i.test(v.state || "")) || (ver.verifications || [])[0];
+            return { action: "location-verification", body: { action: "complete", verificationId: pending?.name || "", pin } };
+          }, () => "Prévia: concluir a verificação com o código informado.");
+        }).catch(error => {
+          extraBox.innerHTML = '<p class="cutoff-msg">Não foi possível carregar o restante do cadastro agora: ' + esc(error.message) + '</p>';
+        });
+
       }).catch(error => {
         content.innerHTML = '<div class="nav-placeholder-card"><h2>Cadastro da ficha</h2><p>' + esc(error.message) + '</p></div>';
       });
@@ -2165,6 +2494,60 @@
     const list = document.createElement("div");
     list.className = "accounts-list";
     section.append(list);
+    
+    // Alertas em tempo real (Pub/Sub): tópico do projeto Google que recebe
+    // avaliação nova, edição do Google e foto de cliente. Só o dono vê.
+    const notifyBox = document.createElement("details");
+    notifyBox.className = "cutoff-box";
+    notifyBox.style.marginTop = "18px";
+    notifyBox.innerHTML = '<summary style="cursor:pointer;font-weight:700">Alertas em tempo real das fichas</summary>' +
+      '<p>Quando o Google avisar avaliação nova, edição sugerida ou foto de cliente, o evento fica registrado e aparece na Visão Geral da ficha. Sem WhatsApp e sem e-mail.</p>' +
+      '<p>Para ativar: crie um tópico Pub/Sub no projeto Google da RSA, libere publicação para mybusiness-api-pubsub@system.gserviceaccount.com, ' +
+      'crie uma assinatura push apontando para https://sistema.rsadigitalconsultoria.com.br/api/overview e cole o tópico abaixo.</p>' +
+      '<label>Conta Google<select class="companies-search notify-account"></select></label>' +
+      '<label>Tópico Pub/Sub<input type="text" class="companies-search notify-topic" placeholder="projects/SEU-PROJETO/topics/alertas-perfil"></label>' +
+      '<button type="button" class="btn secondary notify-preview">Ver prévia</button>' +
+      '<button type="button" class="btn primary notify-confirm" disabled>Salvar alertas</button>' +
+      '<span class="cutoff-msg notify-msg"></span>';
+    section.append(notifyBox);
+    const notifyMsg = notifyBox.querySelector(".notify-msg");
+    const notifyCall = async (extra) => {
+      const response = await fetch("/api/google/admin", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "notification-setting", accountKey: notifyBox.querySelector(".notify-account").value, ...extra })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || "Não foi possível concluir.");
+      return data;
+    };
+    notifyBox.querySelector(".notify-account").addEventListener("change", async () => {
+      try {
+        const data = await notifyCall({});
+        const current = (data.results || []).find(item => item.setting?.pubsubTopic)?.setting?.pubsubTopic || "";
+        notifyBox.querySelector(".notify-topic").value = current;
+        notifyMsg.textContent = current ? "Alertas ativos neste tópico." : "Alertas ainda não configurados nesta conta.";
+      } catch (error) { notifyMsg.textContent = error.message; }
+    });
+    notifyBox.querySelector(".notify-preview").addEventListener("click", async () => {
+      try {
+        const topic = notifyBox.querySelector(".notify-topic").value.trim();
+        const data = await notifyCall({ mode: "update", pubsubTopic: topic, confirm: false });
+        const first = (data.results || [])[0] || {};
+        notifyMsg.textContent = "Prévia: " + (first.after?.pubsubTopic
+          ? "alertas de " + (first.after.notificationTypes || []).join(", ") + " no tópico " + first.after.pubsubTopic + "."
+          : "desligar os alertas desta conta.") + " Nada gravado ainda.";
+        const confirmBtn = notifyBox.querySelector(".notify-confirm");
+        confirmBtn.disabled = false;
+        confirmBtn.onclick = async () => {
+          try {
+            await notifyCall({ mode: "update", pubsubTopic: topic, confirm: true });
+            notifyMsg.textContent = "Alertas salvos no Google.";
+            confirmBtn.disabled = true;
+          } catch (error) { notifyMsg.textContent = error.message; }
+        };
+      } catch (error) { notifyMsg.textContent = error.message; }
+    });
+
     let busy = false;
 
     async function load() {
@@ -2184,6 +2567,12 @@
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.message || "Não foi possível consultar as contas.");
         const accounts = data.accounts || [];
+        const notifySelect = notifyBox.querySelector(".notify-account");
+        if (notifySelect) {
+          notifySelect.innerHTML = accounts.filter(item => item.status === "connected")
+            .map(account => '<option value="' + account.id + '">' + (account.label || "Conta Google") + '</option>').join("");
+          if (notifySelect.value) notifySelect.dispatchEvent(new Event("change"));
+        }
         const allLocations = accounts.filter(item => item.status === "connected").flatMap(account =>
           (account.locations || []).map(location => ({
             ...location,
