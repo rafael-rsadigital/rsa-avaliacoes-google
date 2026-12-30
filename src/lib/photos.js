@@ -139,7 +139,6 @@ async function storageRequest(path, options = {}) {
   const response = await fetch(supabaseBase() + "/storage/v1/" + path, {
     ...options,
     headers: {
-      ...(contentType ? { "Content-Type": contentType } : {}),
       Authorization: "Bearer " + serviceKey(),
       apikey: serviceKey(),
       "Content-Type": "application/json",
