@@ -99,11 +99,15 @@
     if (subtitleParts.length) {
       heroCopy.append(el("p", "proposal-hero-segment", subtitleParts.join(" · ")));
     }
-    heroCopy.append(el("p", "proposal-hero-subtitle",
-      (content.contactName ? content.contactName + ", preparei" : "Preparei") +
-      " esta proposta com base nas informações que vocês me passaram e no perfil de vocês no Instagram, comparando com outras empresas do segmento. " +
-      "Ela foi elaborada para ter uma entrega de performance acima da média. " +
-      "Caso as sugestões não estejam de acordo com os objetivos da empresa, solicite uma reavaliação."));
+    const heroIntro = el("div", "proposal-hero-subtitle");
+    paragraphs(heroIntro,
+      (content.contactName ? content.contactName + ", esta" : "Esta") +
+      " proposta foi elaborada a partir das informações compartilhadas, da análise do perfil da empresa no Instagram e de um levantamento de referências do segmento.\n\n" +
+      "As recomendações foram estruturadas para fortalecer a presença digital" +
+      (content.companyName ? " do " + content.companyName : " da empresa") +
+      ", ampliar sua visibilidade nas buscas e criar melhores oportunidades de atração de clientes.\n\n" +
+      "Caso alguma das estratégias apresentadas não esteja alinhada aos objetivos da empresa, podemos reavaliar as recomendações antes de iniciar o projeto.");
+    heroCopy.append(heroIntro);
     const metaParts = [];
     if (proposal.createdAt) metaParts.push("Preparada em " + formatDate(proposal.createdAt));
     if (content.validUntil) metaParts.push("válida até " + formatDate(content.validUntil));
@@ -147,6 +151,42 @@
 
     if (content.insightText || content.opportunitiesText) {
       const insight = section(content.insightTitle || "O que eu vi no seu perfil do Google");
+      const report = content.analysisReport;
+      if (report && report.items) {
+        insight.append(el("h3", "proposal-topic", "Saúde do Perfil da Empresa no Google"));
+        const gauge = el("div", "proposal-analysis-gauge");
+        gauge.innerHTML = '<svg width="240" height="140" viewBox="0 0 260 150">' +
+          '<path d="M30 130 A100 100 0 0 1 86 44" fill="none" stroke="#ef4444" stroke-width="22"/>' +
+          '<path d="M92 41 A100 100 0 0 1 168 41" fill="none" stroke="#f59e0b" stroke-width="22"/>' +
+          '<path d="M174 44 A100 100 0 0 1 230 130" fill="none" stroke="#22c55e" stroke-width="22"/>' +
+          '<line x1="130" y1="130" x2="' + (130 + 82 * Math.cos(Math.PI * (1 - report.score / 100))) + '" y2="' + (130 - 82 * Math.sin(Math.PI * (1 - report.score / 100))) + '" stroke="#111827" stroke-width="4"/>' +
+          '<circle cx="130" cy="130" r="8" fill="#111827"/></svg>' +
+          '<div class="proposal-analysis-score">' + report.score + '</div>' +
+          '<p>Pontuação da ficha · ' + report.band + (report.facts?.rating ? ' · ' + String(report.facts.rating).replace(".", ",") + '★ · ' + report.facts.reviews + ' avaliações' : '') + '</p>';
+        insight.append(gauge);
+        [...new Set(report.items.map(i => i.pillar))].forEach(pillar => {
+          insight.append(el("h3", "proposal-topic", pillar));
+          report.items.filter(i => i.pillar === pillar).forEach(item => {
+            const row = el("div", "proposal-analysis-item");
+            row.innerHTML = '<strong>' + item.label + '</strong> · ' + item.points + '/' + item.max + ' · ' + item.detail +
+              '<div class="proposal-analysis-bar"><span style="left:calc(' + Math.round(item.points / item.max * 100) + '% - 2px)"></span></div>' +
+              (item.fix ? '<small>Corrigir: ' + item.fix + '</small>' : '');
+            insight.append(row);
+          });
+        });
+        if (report.competitorReviews) {
+          insight.append(el("h3", "proposal-topic", 'Concorrentes para "' + report.competitorReviews.keyword + '"'));
+          insight.append(el("p", "", 'Média do segmento: ' + report.competitorReviews.average + ' avaliações · posição ' + report.competitorReviews.position + ' de ' + report.competitorReviews.total + ' em quantidade de avaliações.'));
+          const maxReviews = Math.max(...report.competitorReviews.top3.map(r => r.reviews), 1);
+          report.competitorReviews.top3.forEach((rival, index) => {
+            const row = el("div", "proposal-rival" + (rival.isTarget ? " is-target" : ""));
+            row.innerHTML = '<span class="proposal-rival-name">' + (index + 1) + 'º ' + rival.name + '</span>' +
+              '<span class="proposal-rival-track"><span style="width:' + Math.round(rival.reviews / maxReviews * 100) + '%;background:' + (rival.isTarget ? '#dc2626' : '#2563eb') + '"></span></span>' +
+              '<strong>' + rival.reviews + (rival.rating !== null ? ' · ' + String(rival.rating).replace(".", ",") + '★' : '') + '</strong>';
+            insight.append(row);
+          });
+        }
+      }
       paragraphs(insight, content.insightText);
       const opportunityItems = lines(content.opportunitiesText);
       if (opportunityItems.length) {
