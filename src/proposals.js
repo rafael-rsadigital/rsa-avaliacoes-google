@@ -457,9 +457,16 @@
       );
       const savedAnalysis = localStorage.getItem("rsa:analysisForProposal");
       if (savedAnalysis) {
-        const importButton = button("Importar análise da ficha", "btn secondary", () => {
+        let savedCompany = "";
+        try { savedCompany = JSON.parse(savedAnalysis).company || ""; } catch {}
+        const importButton = button(savedCompany ? "Importar análise da " + savedCompany : "Importar análise da ficha", "btn secondary", () => {
           try {
             const analysis = JSON.parse(savedAnalysis);
+            const normalize = (value) => String(value || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]/g, "").trim();
+            if (analysis.company && content.companyName && !normalize(content.companyName).includes(normalize(analysis.company).split(" ").slice(0, 2).join(" ")) &&
+                !normalize(analysis.company).includes(normalize(content.companyName).split(" ").slice(0, 2).join(" "))) {
+              if (!window.confirm("A análise guardada é da " + analysis.company + ", mas esta proposta é da " + content.companyName + ". Importar mesmo assim?")) return;
+            }
             content.insightText = analysis.insightText || content.insightText;
             content.opportunitiesText = analysis.opportunitiesText || content.opportunitiesText;
             if (analysis.report) content.analysisReport = analysis.report;
