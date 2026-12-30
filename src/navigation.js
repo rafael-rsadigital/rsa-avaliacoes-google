@@ -593,8 +593,8 @@
       }
     }
     function showProfile() {
-      const esc = value => String(value ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
-      const DAYS = [["MONDAY", "Segunda"], ["TUESDAY", "Terça"], ["WEDNESDAY", "Quarta"], ["THURSDAY", "Quinta"], ["FRIDAY", "Sexta"], ["SATURDAY", "Sábado"], ["SUNDAY", "Domingo"]];
+      const esc = value => String(value ?? "").replace(/[&<>\"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '\"': "&quot;", "'": "&#39;" }[ch]));
+      const DAYS = [["MONDAY", "Segunda", "Seg"], ["TUESDAY", "Terça", "Ter"], ["WEDNESDAY", "Quarta", "Qua"], ["THURSDAY", "Quinta", "Qui"], ["FRIDAY", "Sexta", "Sex"], ["SATURDAY", "Sábado", "Sáb"], ["SUNDAY", "Domingo", "Dom"]];
       const fmtTime = t => String(t?.hours ?? 0).padStart(2, "0") + ":" + String(t?.minutes ?? 0).padStart(2, "0");
       const parseTime = value => { const [h, m] = String(value || "").split(":").map(Number); return { hours: h || 0, minutes: m || 0 }; };
       async function adminCall(action, extra = {}) {
@@ -606,105 +606,344 @@
         if (!response.ok) throw new Error(data.message || "Não foi possível concluir.");
         return data;
       }
+      const sectionHtml = (title, summary, inner, open) =>
+        '<details class="prof-section"' + (open ? " open" : "") + '><summary class="prof-section-head">' +
+        '<span class="prof-section-title">' + title + '</span>' +
+        (summary ? '<span class="prof-section-summary">' + esc(summary) + '</span>' : '') +
+        '</summary><div class="prof-section-body">' + inner + '</div></details>';
+      const footerHtml = (key, label) =>
+        '<div class="prof-footer"><button type="button" class="btn secondary prof-' + key + '-preview">Ver prévia</button>' +
+        '<button type="button" class="btn primary prof-' + key + '-confirm" disabled>' + label + '</button></div>' +
+        '<div class="prof-msg prof-' + key + '-msg" role="status"></div>';
+      const fieldHtml = (label, control, wide) =>
+        '<label class="prof-field' + (wide ? " prof-field-wide" : "") + '"><span>' + label + '</span>' + control + '</label>';
+      const wire = (previewSel, confirmSel, msgSel, build, describe) => {
+        const previewBtn = content.querySelector(previewSel);
+        const confirmBtn = content.querySelector(confirmSel);
+        const msg = content.querySelector(msgSel);
+        if (!previewBtn || !confirmBtn || !msg) return;
+        const section = previewBtn.closest(".prof-section");
+        if (section) section.addEventListener("input", () => {
+          if (!confirmBtn.disabled) {
+            confirmBtn.disabled = true;
+            msg.textContent = "Você mexeu nos campos depois da prévia. Veja a prévia de novo antes de gravar.";
+          }
+        });
+        previewBtn.addEventListener("click", async () => {
+          previewBtn.disabled = true;
+          try {
+            const payload = build();
+            const data = await adminCall(payload.action, { ...payload.body, confirm: false });
+            msg.textContent = describe(data) + " Nada gravado ainda.";
+            confirmBtn.disabled = false;
+            confirmBtn.onclick = async () => {
+              confirmBtn.disabled = true;
+              try {
+                await adminCall(payload.action, { ...payload.body, confirm: true });
+                msg.textContent = "Gravado no Google. Reabra a aba Cadastro para conferir o estado atual.";
+              } catch (error) { msg.textContent = error.message; }
+            };
+          } catch (error) { msg.textContent = error.message; }
+          previewBtn.disabled = false;
+        });
+      };
       content.innerHTML = '<div class="nav-placeholder-card"><h2>Cadastro da ficha</h2><p>Carregando horário, categorias e serviços...</p></div>';
       Promise.all([adminCall("location-hours"), adminCall("location-services")]).then(([hoursData, servicesData]) => {
+        // ---- Horário: estado por dia, com pausa e virada de noite editáveis ----
         const periods = hoursData.regularHours?.periods || [];
-        const complex = periods.some(p => p.closeDay && p.closeDay !== p.openDay) ||
-          DAYS.some(([day]) => periods.filter(p => p.openDay === day).length > 1);
-        const primary = servicesData.categories?.primaryCategory || {};
-        const additional = servicesData.categories?.additionalCategories || [];
-        content.innerHTML =
-          '<div class="dash-section-title">Horário de funcionamento</div>' +
-          (complex ? '<p class="cutoff-msg" style="color:#b45309;font-weight:600">Esta ficha tem pausa no dia ou horário que vira a noite. Para não perder períodos, a edição simplificada fica desativada aqui; altere pela IA (update_location_hours) com prévia.</p>' : '') +
-          '<div class="cutoff-box prof-hours">' + DAYS.map(([day, label]) => {
-            const period = periods.find(p => p.openDay === day);
-            return '<label style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><input type="checkbox" data-day="' + day + '" class="prof-open"' + (period ? " checked" : "") + (complex ? " disabled" : "") + '> ' + label +
-              ' <input type="time" class="prof-from" data-day="' + day + '" value="' + (period ? fmtTime(period.openTime) : "09:00") + '"' + (complex ? " disabled" : "") + '>' +
-              ' às <input type="time" class="prof-to" data-day="' + day + '" value="' + (period ? fmtTime(period.closeTime) : "18:00") + '"' + (complex ? " disabled" : "") + '></label>';
-          }).join("") +
-          '<button type="button" class="btn secondary prof-hours-preview"' + (complex ? " disabled" : "") + '>Ver prévia do horário</button>' +
-          '<button type="button" class="btn primary prof-hours-confirm" disabled>Gravar horário</button>' +
-          '<span class="cutoff-msg prof-hours-msg"></span></div>' +
-          '<div class="dash-section-title">Categorias</div>' +
-          '<div class="cutoff-box"><p>Principal atual: <strong>' + esc(primary.displayName || primary.name || "não informada") + '</strong>' +
-          (additional.length ? ' · Adicionais: ' + additional.map(c => esc(c.displayName || c.name)).join(", ") : " · Sem adicionais") +
-          '. Trocar a principal pode disparar nova revisão da ficha e afetar serviços estruturados.</p>' +
-          '<input type="text" class="companies-search prof-cat-search" placeholder="Buscar categoria oficial, ex.: oficina">' +
-          '<button type="button" class="btn secondary prof-cat-find">Buscar</button>' +
-          '<div class="prof-cat-results"></div>' +
-          '<label>Categoria principal (nome oficial)<input type="text" class="companies-search prof-cat-primary" value="' + esc(primary.name || "") + '"></label>' +
-          '<label>Categorias adicionais, uma por linha (nome oficial)<textarea class="companies-search prof-cat-additional" rows="3">' +
-          esc(additional.map(c => c.name).filter(Boolean).join("\n")) + '</textarea></label>' +
-          '<button type="button" class="btn secondary prof-cat-preview">Ver prévia das categorias</button>' +
-          '<button type="button" class="btn primary prof-cat-confirm" disabled>Gravar categorias</button>' +
-          '<span class="cutoff-msg prof-cat-msg"></span></div>' +
-          '<div class="dash-section-title">Serviços</div>' +
-          '<div class="cutoff-box"><p>' + (servicesData.serviceItems || []).length + ' serviço(s) hoje. Adicione um serviço novo abaixo: os atuais, inclusive estruturados, são mantidos exatamente como estão. Nada sai da lista.</p>' +
-          ((servicesData.serviceItems || []).length
-            ? '<ul style="margin:8px 0;padding-left:18px">' + (servicesData.serviceItems || []).map(item =>
-                '<li>' + esc(item.freeFormServiceItem?.label?.displayName || item.structuredServiceItem?.serviceTypeId || "(serviço sem nome)") + '</li>').join("") + '</ul>'
-            : '<p>Nenhum serviço cadastrado ainda.</p>') +
-          '<label>Nome do serviço novo<input type="text" class="companies-search prof-service-name" placeholder="Ex.: Troca de óleo"></label>' +
-          '<label>Descrição (opcional)<textarea class="companies-search prof-service-desc" rows="2" placeholder="Descreva o serviço em uma ou duas frases"></textarea></label>' +
-          '<label>Preço em reais (opcional)<input type="text" inputmode="decimal" class="companies-search prof-service-price" placeholder="Ex.: 149,90"></label>' +
-          '<button type="button" class="btn secondary prof-services-preview">Ver prévia do que entra</button>' +
-          '<button type="button" class="btn primary prof-services-confirm" disabled>Adicionar serviço</button>' +
-          '<span class="cutoff-msg prof-services-msg"></span></div>';
-        const wire = (previewSel, confirmSel, msgSel, build, describe) => {
-          const previewBtn = content.querySelector(previewSel);
-          const confirmBtn = content.querySelector(confirmSel);
-          const msg = content.querySelector(msgSel);
-          if (!previewBtn) return;
-          previewBtn.addEventListener("click", async () => {
-            try {
-              const payload = build();
-              const data = await adminCall(payload.action, { ...payload.body, confirm: false });
-              msg.textContent = describe(data) + " Nada gravado ainda.";
-              confirmBtn.disabled = false;
-              confirmBtn.onclick = async () => {
-                try {
-                  await adminCall(payload.action, { ...payload.body, confirm: true });
-                  msg.textContent = "Gravado no Google. Reabra a aba Cadastro para conferir o estado atual.";
-                  confirmBtn.disabled = true;
-                } catch (error) { msg.textContent = error.message; }
-              };
-            } catch (error) { msg.textContent = error.message; }
+        const hoursState = {};
+        DAYS.forEach(([day]) => { hoursState[day] = []; });
+        periods.forEach(p => {
+          if (hoursState[p.openDay]) hoursState[p.openDay].push({
+            open: fmtTime(p.openTime), close: fmtTime(p.closeTime),
+            nextDay: Boolean(p.closeDay && p.closeDay !== p.openDay)
           });
+        });
+        DAYS.forEach(([day]) => hoursState[day].sort((a, b) => a.open.localeCompare(b.open)));
+        const dayConfig = day => hoursState[day].map(p => p.open + "–" + p.close + (p.nextDay ? " (+1 dia)" : "")).join(", ");
+        const hoursSummary = () => {
+          const parts = [];
+          const weekdays = DAYS.slice(0, 5).map(([d]) => d);
+          if (weekdays.every(d => dayConfig(d)) && new Set(weekdays.map(dayConfig)).size === 1) {
+            parts.push("Seg a Sex " + dayConfig("MONDAY"));
+          } else {
+            weekdays.forEach((d, i) => { if (dayConfig(d)) parts.push(DAYS[i][2] + " " + dayConfig(d)); });
+          }
+          [["SATURDAY", "Sáb"], ["SUNDAY", "Dom"]].forEach(([d, label]) => {
+            if (dayConfig(d)) parts.push(label + " " + dayConfig(d));
+          });
+          return parts.length ? parts.join(" · ") : "Sem horário cadastrado";
         };
+        const special = hoursData.specialHours?.specialHourPeriods || [];
+        const fmtDate = d => d ? String(d.day).padStart(2, "0") + "/" + String(d.month).padStart(2, "0") + "/" + d.year : "";
+        const specialHtml =
+          '<div class="prof-subsection"><h4>Horários especiais de feriado</h4>' +
+          '<p class="prof-hint">Hoje: ' + (special.length
+            ? esc(special.map(p => fmtDate(p.startDate) + (p.closed ? " fechado" : " " + fmtTime(p.openTime) + " às " + fmtTime(p.closeTime))).join(" · "))
+            : "nenhum cadastrado") + '.</p>' +
+          '<div class="prof-grid2">' +
+          fieldHtml("Adicionar feriado", '<input type="date" class="prof-f-special-date">') +
+          fieldHtml("Neste dia", '<select class="prof-f-special-closed"><option value="closed" selected>Fechado</option><option value="open">Abre em horário especial</option></select>') +
+          fieldHtml("Se abrir, das", '<input type="time" class="prof-f-special-from" value="09:00">') +
+          fieldHtml("Até", '<input type="time" class="prof-f-special-to" value="13:00">') +
+          '</div>' + footerHtml("special", "Gravar feriado") + '</div>';
+        const hoursHtml =
+          '<div class="prof-shortcuts">' +
+          '<button type="button" class="btn secondary" data-shortcut="weekdays">Aplicar a segunda–sexta</button>' +
+          '<button type="button" class="btn secondary" data-shortcut="all">Aplicar a todos os dias</button>' +
+          '<button type="button" class="btn secondary" data-shortcut="weekend-closed">Fim de semana fechado</button>' +
+          '<button type="button" class="btn secondary" data-shortcut="lunch">Adicionar pausa no almoço</button>' +
+          '</div>' +
+          '<p class="prof-hint">Os atalhos usam o primeiro dia aberto como modelo. Pausa no almoço divide o dia em dois períodos, das 12:00 às 13:00.</p>' +
+          '<div class="prof-hours-grid"></div>' +
+          footerHtml("hours", "Gravar horário") + specialHtml;
+
+        // ---- Categorias ----
+        const primary0 = servicesData.categories?.primaryCategory || {};
+        let primaryCat = { name: primary0.name || "", displayName: primary0.displayName || primary0.name || "" };
+        let additionalCats = (servicesData.categories?.additionalCategories || [])
+          .map(c => ({ name: c.name || "", displayName: c.displayName || c.name || "" })).filter(c => c.name);
+        const catSummary = () => (primaryCat.displayName || "Sem categoria principal") +
+          (additionalCats.length ? " · +" + additionalCats.length + " adicional(is)" : "");
+        const categoriesHtml =
+          '<div class="prof-alert">Trocar a categoria principal pode disparar nova revisão da ficha pelo Google e afetar os serviços estruturados. Confira antes de gravar.</div>' +
+          '<div class="prof-primary-cat"><span>Categoria principal atual</span><strong class="prof-cat-primary-name">' +
+          esc(primaryCat.displayName || "não informada") + '</strong>' +
+          '<small class="prof-cat-primary-code">' + esc(primaryCat.name) + '</small></div>' +
+          '<div class="prof-field"><span>Categorias adicionais</span><div class="prof-chips prof-cat-additional-list"></div></div>' +
+          '<div class="prof-search-row">' +
+          fieldHtml("Buscar categoria oficial", '<input type="text" class="prof-cat-search" placeholder="Ex.: oficina, clínica, salão">') +
+          '<button type="button" class="btn secondary prof-cat-find">Buscar</button></div>' +
+          '<div class="prof-cat-results"></div>' +
+          '<p class="prof-hint">Nos resultados, escolha se a categoria entra como principal ou como adicional.</p>' +
+          footerHtml("cat", "Gravar categorias");
+
+        // ---- Serviços ----
+        const serviceItems = servicesData.serviceItems || [];
+        const serviceName = item => item.freeFormServiceItem?.label?.displayName ||
+          item.structuredServiceItem?.serviceTypeId || "(serviço sem nome)";
+        const servicesHtml =
+          '<p class="prof-hint">Adicione um serviço novo abaixo: os atuais, inclusive estruturados, são mantidos exatamente como estão. Nada sai da lista.</p>' +
+          (serviceItems.length
+            ? '<div class="prof-services-grid">' + serviceItems.map(item =>
+                '<span class="prof-service-item">' + esc(serviceName(item)) + '</span>').join("") + '</div>'
+            : '<p class="prof-hint">Nenhum serviço cadastrado ainda.</p>') +
+          '<div class="prof-grid2">' +
+          fieldHtml("Nome do serviço novo", '<input type="text" class="prof-service-name" placeholder="Ex.: Troca de óleo">', true) +
+          fieldHtml("Descrição (opcional)", '<textarea class="prof-service-desc" rows="2" placeholder="Descreva o serviço em uma ou duas frases"></textarea>') +
+          fieldHtml("Preço em reais (opcional)", '<input type="text" inputmode="decimal" class="prof-service-price" placeholder="Ex.: 149,90">') +
+          '</div>' + footerHtml("services", "Adicionar serviço");
+
+        content.innerHTML =
+          sectionHtml("Horário de funcionamento", hoursSummary(), hoursHtml, true) +
+          sectionHtml("Categorias", catSummary(), categoriesHtml, false) +
+          sectionHtml("Serviços", serviceItems.length + " serviço(s)", servicesHtml, false) +
+          '<div class="prof-extra"><p class="prof-hint">Carregando dados, atributos, botões de ação, administradores e verificação...</p></div>';
+
+        // ---- Grade de horários ----
+        const hoursGrid = content.querySelector(".prof-hours-grid");
+        const renderHours = () => {
+          hoursGrid.innerHTML = DAYS.map(([day, label]) => {
+            const dayPeriods = hoursState[day];
+            const open = dayPeriods.length > 0;
+            return '<div class="prof-day' + (open ? "" : " is-closed") + '" data-day="' + day + '">' +
+              '<div class="prof-day-head"><strong>' + label + '</strong>' +
+              '<label class="prof-switch"><input type="checkbox" class="prof-day-open"' + (open ? " checked" : "") + '> ' +
+              (open ? "Aberto" : "Fechado") + '</label>' +
+              '<select class="prof-copy" aria-label="Copiar ' + label + ' para">' +
+              '<option value="">Copiar este dia para…</option>' +
+              '<option value="weekdays">Segunda a sexta</option>' +
+              '<option value="weekend">Fim de semana</option>' +
+              '<option value="all">Todos os dias</option></select></div>' +
+              (open
+                ? '<div class="prof-periods">' + dayPeriods.map((p, i) =>
+                    '<div class="prof-period" data-index="' + i + '">' +
+                    '<label><span>Abre</span><input type="time" class="prof-from" value="' + p.open + '"></label>' +
+                    '<span class="prof-period-sep">às</span>' +
+                    '<label><span>Fecha</span><input type="time" class="prof-to" value="' + p.close + '"></label>' +
+                    '<label class="prof-next"><input type="checkbox" class="prof-nextday"' + (p.nextDay ? " checked" : "") + '> dia seguinte</label>' +
+                    (dayPeriods.length > 1
+                      ? '<button type="button" class="prof-period-remove" aria-label="Remover período">×</button>' : '') +
+                    '</div>').join("") + '</div>' +
+                  '<button type="button" class="btn secondary prof-add-period">+ Adicionar período (pausa)</button>'
+                : '<p class="prof-hint">Fechado neste dia.</p>') +
+              '</div>';
+          }).join("");
+        };
+        renderHours();
+        const clonePeriods = list => list.map(p => ({ ...p }));
+        const firstOpenDay = () => DAYS.map(([d]) => d).find(d => hoursState[d].length);
+        const invalidateHours = () => {
+          const btn = content.querySelector(".prof-hours-confirm");
+          if (btn && !btn.disabled) {
+            btn.disabled = true;
+            content.querySelector(".prof-hours-msg").textContent =
+              "Você mexeu nos horários depois da prévia. Veja a prévia de novo antes de gravar.";
+          }
+        };
+        hoursGrid.addEventListener("change", event => {
+          const dayEl = event.target.closest(".prof-day");
+          if (!dayEl) return;
+          const day = dayEl.dataset.day;
+          if (event.target.classList.contains("prof-day-open")) {
+            hoursState[day] = event.target.checked ? [{ open: "09:00", close: "18:00", nextDay: false }] : [];
+            renderHours(); invalidateHours(); return;
+          }
+          if (event.target.classList.contains("prof-copy")) {
+            const target = event.target.value;
+            if (!target) return;
+            const targets = target === "weekdays" ? DAYS.slice(0, 5).map(([d]) => d)
+              : target === "weekend" ? ["SATURDAY", "SUNDAY"] : DAYS.map(([d]) => d);
+            targets.forEach(d => { if (d !== day) hoursState[d] = clonePeriods(hoursState[day]); });
+            renderHours(); invalidateHours(); return;
+          }
+          const periodEl = event.target.closest(".prof-period");
+          if (periodEl) {
+            const p = hoursState[day][Number(periodEl.dataset.index)];
+            if (!p) return;
+            if (event.target.classList.contains("prof-from")) p.open = event.target.value || "09:00";
+            if (event.target.classList.contains("prof-to")) p.close = event.target.value || "18:00";
+            if (event.target.classList.contains("prof-nextday")) p.nextDay = event.target.checked;
+          }
+        });
+        hoursGrid.addEventListener("click", event => {
+          const dayEl = event.target.closest(".prof-day");
+          if (!dayEl) return;
+          const day = dayEl.dataset.day;
+          if (event.target.classList.contains("prof-add-period")) {
+            const last = hoursState[day][hoursState[day].length - 1];
+            hoursState[day].push(last
+              ? { open: last.close, close: "18:00", nextDay: false }
+              : { open: "09:00", close: "18:00", nextDay: false });
+            renderHours(); invalidateHours();
+          }
+          if (event.target.classList.contains("prof-period-remove")) {
+            const i = Number(event.target.closest(".prof-period").dataset.index);
+            hoursState[day].splice(i, 1);
+            renderHours(); invalidateHours();
+          }
+        });
+        content.querySelectorAll("[data-shortcut]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const kind = btn.dataset.shortcut;
+            const msg = content.querySelector(".prof-hours-msg");
+            if (kind === "weekend-closed") {
+              hoursState.SATURDAY = []; hoursState.SUNDAY = [];
+            } else if (kind === "lunch") {
+              let changed = 0;
+              DAYS.forEach(([day]) => {
+                const list = hoursState[day];
+                if (list.length === 1 && !list[0].nextDay && list[0].open < "12:00" && list[0].close > "13:00") {
+                  hoursState[day] = [
+                    { open: list[0].open, close: "12:00", nextDay: false },
+                    { open: "13:00", close: list[0].close, nextDay: false }
+                  ];
+                  changed++;
+                }
+              });
+              if (!changed) {
+                msg.textContent = "Nenhum dia aberto com um período só atravessando o almoço para dividir.";
+                return;
+              }
+            } else {
+              const source = firstOpenDay();
+              if (!source) { msg.textContent = "Abra pelo menos um dia para usar como modelo."; return; }
+              const targets = kind === "weekdays" ? DAYS.slice(0, 5).map(([d]) => d) : DAYS.map(([d]) => d);
+              targets.forEach(d => { hoursState[d] = clonePeriods(hoursState[source]); });
+            }
+            renderHours(); invalidateHours();
+            msg.textContent = "Grade ajustada. Confira os dias e veja a prévia antes de gravar.";
+          });
+        });
         wire(".prof-hours-preview", ".prof-hours-confirm", ".prof-hours-msg", () => ({
           action: "location-hours-update",
-          body: { regularHours: { periods: DAYS.filter(([day]) => content.querySelector('.prof-open[data-day="' + day + '"]')?.checked).map(([day]) => ({
-            openDay: day,
-            openTime: parseTime(content.querySelector('.prof-from[data-day="' + day + '"]').value),
-            closeDay: day,
-            closeTime: parseTime(content.querySelector('.prof-to[data-day="' + day + '"]').value)
-          })) } }
-        }), data => "Prévia: " + (data.before?.periods?.length || 0) + " período(s) hoje → " + (data.after?.periods?.length || 0) + " período(s) novos.");
-        const findBtn = content.querySelector(".prof-cat-find");
-        findBtn.addEventListener("click", async () => {
+          body: { regularHours: { periods: DAYS.flatMap(([day], dayIndex) =>
+            hoursState[day].map(p => ({
+              openDay: day, openTime: parseTime(p.open),
+              closeDay: p.nextDay ? DAYS[(dayIndex + 1) % 7][0] : day,
+              closeTime: parseTime(p.close)
+            }))) } }
+        }), data => "Prévia: " + (data.before?.periods?.length || 0) + " período(s) hoje → " +
+          (data.after?.periods?.length || 0) + " período(s) novos. " + hoursSummary() + ".");
+        wire(".prof-special-preview", ".prof-special-confirm", ".prof-special-msg", () => {
+          const dateValue = content.querySelector(".prof-f-special-date").value;
+          if (!dateValue) throw new Error("Escolha a data do feriado.");
+          const [year, month, day] = dateValue.split("-").map(Number);
+          const period = { startDate: { year, month, day }, endDate: { year, month, day } };
+          if (content.querySelector(".prof-f-special-closed").value === "closed") period.closed = true;
+          else {
+            period.openTime = parseTime(content.querySelector(".prof-f-special-from").value);
+            period.closeTime = parseTime(content.querySelector(".prof-f-special-to").value);
+          }
+          return { action: "location-fields-update", body: { fields: { specialHours: [...special, period] } } };
+        }, () => "Prévia: o feriado entra junto dos horários especiais que já existem, sem apagar nenhum.");
+
+        // ---- Categorias: chips removíveis e busca clicável ----
+        const renderAdditionalCats = () => {
+          const box = content.querySelector(".prof-cat-additional-list");
+          box.innerHTML = additionalCats.length
+            ? additionalCats.map((c, i) =>
+                '<span class="prof-chip-item">' + esc(c.displayName) +
+                '<button type="button" class="prof-chip-remove" data-index="' + i +
+                '" aria-label="Remover ' + esc(c.displayName) + '">×</button></span>').join("")
+            : '<span class="prof-hint">Nenhuma adicional. Busque abaixo para adicionar.</span>';
+          box.querySelectorAll(".prof-chip-remove").forEach(btn =>
+            btn.addEventListener("click", () => {
+              additionalCats.splice(Number(btn.dataset.index), 1);
+              renderAdditionalCats();
+              content.querySelector(".prof-cat-confirm").disabled = true;
+            }));
+        };
+        renderAdditionalCats();
+        content.querySelector(".prof-cat-find").addEventListener("click", async () => {
           const box = content.querySelector(".prof-cat-results");
-          box.textContent = "Buscando...";
+          box.innerHTML = '<p class="prof-hint">Buscando...</p>';
           try {
             const data = await adminCall("categories", { query: content.querySelector(".prof-cat-search").value.trim() });
-            box.innerHTML = "";
-            (data.categories || []).slice(0, 12).forEach(cat => {
-              const btn = document.createElement("button");
-              btn.type = "button"; btn.className = "btn secondary"; btn.style.margin = "4px";
-              btn.textContent = cat.displayName;
-              btn.addEventListener("click", () => { content.querySelector(".prof-cat-primary").value = cat.name; });
-              box.append(btn);
-            });
-            if (!(data.categories || []).length) box.textContent = "Nenhuma categoria encontrada.";
-          } catch (error) { box.textContent = error.message; }
+            const cats = (data.categories || []).slice(0, 12);
+            if (!cats.length) { box.innerHTML = '<p class="prof-hint">Nenhuma categoria encontrada.</p>'; return; }
+            box.innerHTML = cats.map((cat, i) =>
+              '<div class="prof-list-row"><div class="prof-list-main"><strong>' + esc(cat.displayName) + '</strong>' +
+              '<small>' + esc(cat.name) + '</small></div>' +
+              '<div class="prof-list-actions">' +
+              '<button type="button" class="btn secondary prof-cat-set-primary" data-index="' + i + '">Principal</button>' +
+              '<button type="button" class="btn secondary prof-cat-add" data-index="' + i + '">+ Adicional</button>' +
+              '</div></div>').join("");
+            box.querySelectorAll(".prof-cat-set-primary").forEach(btn =>
+              btn.addEventListener("click", () => {
+                const cat = cats[Number(btn.dataset.index)];
+                primaryCat = { name: cat.name, displayName: cat.displayName };
+                content.querySelector(".prof-cat-primary-name").textContent = cat.displayName;
+                content.querySelector(".prof-cat-primary-code").textContent = cat.name;
+                content.querySelector(".prof-cat-confirm").disabled = true;
+                content.querySelector(".prof-cat-msg").textContent =
+                  "Principal trocada na tela para " + cat.displayName + ". Veja a prévia antes de gravar.";
+              }));
+            box.querySelectorAll(".prof-cat-add").forEach(btn =>
+              btn.addEventListener("click", () => {
+                const cat = cats[Number(btn.dataset.index)];
+                if (cat.name === primaryCat.name) {
+                  content.querySelector(".prof-cat-msg").textContent = "Essa já é a categoria principal.";
+                  return;
+                }
+                if (!additionalCats.some(c => c.name === cat.name)) {
+                  additionalCats.push({ name: cat.name, displayName: cat.displayName });
+                  renderAdditionalCats();
+                  content.querySelector(".prof-cat-confirm").disabled = true;
+                }
+              }));
+          } catch (error) { box.innerHTML = '<p class="prof-hint">' + esc(error.message) + '</p>'; }
         });
-        wire(".prof-cat-preview", ".prof-cat-confirm", ".prof-cat-msg", () => ({
-          action: "location-categories-update",
-          body: {
-            primaryCategory: content.querySelector(".prof-cat-primary").value.trim(),
-            additionalCategories: content.querySelector(".prof-cat-additional").value.split("\n").map(s => s.trim()).filter(Boolean)
-          }
-        }), data => "Prévia: principal " + (data.before?.primaryCategory?.displayName || data.before?.primaryCategory?.name || "—") +
-          " → " + data.after.primaryCategory.name + ", " + data.after.additionalCategories.length + " adicional(is). " + (data.warning || ""));
+        wire(".prof-cat-preview", ".prof-cat-confirm", ".prof-cat-msg", () => {
+          if (!primaryCat.name) throw new Error("Escolha a categoria principal na busca.");
+          return {
+            action: "location-categories-update",
+            body: { primaryCategory: primaryCat.name, additionalCategories: additionalCats.map(c => c.name) }
+          };
+        }, data => "Prévia: principal " + (data.before?.primaryCategory?.displayName || data.before?.primaryCategory?.name || "—") +
+          " → " + (primaryCat.displayName || data.after.primaryCategory.name) + ", " +
+          data.after.additionalCategories.length + " adicional(is). " + (data.warning || ""));
+
         wire(".prof-services-preview", ".prof-services-confirm", ".prof-services-msg", () => {
           const name = content.querySelector(".prof-service-name").value.trim();
           if (!name) throw new Error("Informe o nome do serviço novo.");
@@ -722,151 +961,161 @@
           ? "Prévia: entra [" + data.added.join(", ") + "] · a ficha vai de " + data.beforeCount +
             " para " + data.afterCount + " serviço(s), sem tirar nenhum atual."
           : "Esse serviço já está na ficha. Nada para adicionar.");
-        // Seções recolhíveis do restante do cadastro: dados, atributos,
-        // botões de ação, administradores e verificação. Tudo com a mesma
-        // prévia obrigatória antes de gravar.
-        const extraBox = document.createElement("div");
-        extraBox.innerHTML = '<p class="cutoff-msg">Carregando dados, atributos, botões de ação, administradores e verificação...</p>';
-        content.append(extraBox);
-        const sectionHtml = (title, inner) =>
-          '<details class="cutoff-box" style="margin-top:14px"><summary style="cursor:pointer;font-weight:700">' + title + '</summary>' +
-          '<div style="margin-top:10px">' + inner + '</div></details>';
-        const previewButtons = (key, label) =>
-          '<button type="button" class="btn secondary prof-' + key + '-preview">Ver prévia</button>' +
-          '<button type="button" class="btn primary prof-' + key + '-confirm" disabled>' + label + '</button>' +
-          '<span class="cutoff-msg prof-' + key + '-msg"></span>';
+
+        // ---- Restante do cadastro: dados, atributos, botões, administradores, verificação ----
+        const extraBox = content.querySelector(".prof-extra");
         adminCall("location-profile").then(details => {
           const f = details.fields || {};
           const addr = f.storefrontAddress || {};
           const opening = f.openInfo?.openingDate;
           const openingValue = opening ? opening.year + "-" + String(opening.month).padStart(2, "0") + "-" + String(opening.day).padStart(2, "0") : "";
-          const special = f.specialHours?.specialHourPeriods || [];
-          const fmtDate = d => d ? String(d.day).padStart(2, "0") + "/" + String(d.month).padStart(2, "0") + "/" + d.year : "";
           const placeInfos = f.serviceArea?.places?.placeInfos || [];
+          const fieldsSummary = [addr.locality, addr.administrativeArea].filter(Boolean).join("/") ||
+            f.phoneNumbers?.primaryPhone || "Dados da ficha";
           const fieldsHtml =
-            '<p>Alterar endereço, telefone ou site pode disparar nova revisão da ficha pelo Google. Só o campo que você mexer é enviado.</p>' +
-            '<label>Descrição da empresa<textarea class="companies-search prof-f-description" rows="4" maxlength="750">' + esc(f.profile?.description || "") + '</textarea></label>' +
-            '<label>Telefone principal<input type="text" class="companies-search prof-f-phone" value="' + esc(f.phoneNumbers?.primaryPhone || "") + '"></label>' +
-            '<label>Telefones adicionais, separados por vírgula<input type="text" class="companies-search prof-f-phones" value="' + esc((f.phoneNumbers?.additionalPhones || []).join(", ")) + '"></label>' +
-            '<label>Site<input type="text" class="companies-search prof-f-website" value="' + esc(f.websiteUri || "") + '" placeholder="https://..."></label>' +
-            '<label>Endereço<input type="text" class="companies-search prof-f-address" value="' + esc((addr.addressLines || []).join(", ")) + '"></label>' +
-            '<label>Bairro<input type="text" class="companies-search prof-f-neighborhood" value="' + esc(addr.sublocality || "") + '"></label>' +
-            '<label>Cidade<input type="text" class="companies-search prof-f-city" value="' + esc(addr.locality || "") + '"></label>' +
-            '<label>UF<input type="text" class="companies-search prof-f-state" value="' + esc(addr.administrativeArea || "") + '" maxlength="2"></label>' +
-            '<label>CEP<input type="text" class="companies-search prof-f-zip" value="' + esc(addr.postalCode || "") + '"></label>' +
-            '<label>Área de atendimento, um código de lugar do Google por linha' +
-            (placeInfos.length ? ' (hoje: ' + esc(placeInfos.map(p => p.placeName).join(" · ")) + ')' : '') +
-            '<textarea class="companies-search prof-f-area" rows="3">' + esc(placeInfos.map(p => p.placeId).join("\n")) + '</textarea></label>' +
-            '<label>Data de abertura<input type="date" class="companies-search prof-f-opening" value="' + openingValue + '"></label>' +
-            '<label>Situação<select class="companies-search prof-f-status">' +
-            '<option value="OPEN"' + (f.openInfo?.status !== "CLOSED_TEMPORARILY" ? " selected" : "") + '>Aberta</option>' +
-            '<option value="CLOSED_TEMPORARILY"' + (f.openInfo?.status === "CLOSED_TEMPORARILY" ? " selected" : "") + '>Temporariamente fechada</option></select></label>' +
-            '<p>Horários especiais de feriado hoje: ' + (special.length
-              ? esc(special.map(p => fmtDate(p.startDate) + (p.closed ? " fechado" : " " + fmtTime(p.openTime) + " às " + fmtTime(p.closeTime))).join(" · "))
-              : "nenhum") + '.</p>' +
-            '<label>Adicionar feriado<input type="date" class="companies-search prof-f-special-date"></label>' +
-            '<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="prof-f-special-closed" checked> Fechado neste dia</label>' +
-            '<label>Se abrir, das <input type="time" class="prof-f-special-from" value="09:00"> às <input type="time" class="prof-f-special-to" value="13:00"></label>' +
-            previewButtons("fields", "Gravar dados");
+            '<div class="prof-alert">Alterar endereço, telefone ou site pode disparar nova revisão da ficha pelo Google. Só o campo que você mexer é enviado.</div>' +
+            '<div class="prof-grid2">' +
+            fieldHtml("Descrição da empresa", '<textarea class="prof-f-description" rows="4" maxlength="750">' + esc(f.profile?.description || "") + '</textarea>', true) +
+            fieldHtml("Telefone principal", '<input type="text" class="prof-f-phone" value="' + esc(f.phoneNumbers?.primaryPhone || "") + '">') +
+            fieldHtml("Telefones adicionais, separados por vírgula", '<input type="text" class="prof-f-phones" value="' + esc((f.phoneNumbers?.additionalPhones || []).join(", ")) + '">') +
+            fieldHtml("Site", '<input type="text" class="prof-f-website" value="' + esc(f.websiteUri || "") + '" placeholder="https://...">', true) +
+            '</div>' +
+            '<div class="prof-subsection"><h4>Endereço</h4><div class="prof-grid2">' +
+            fieldHtml("Endereço", '<input type="text" class="prof-f-address" value="' + esc((addr.addressLines || []).join(", ")) + '">', true) +
+            fieldHtml("Bairro", '<input type="text" class="prof-f-neighborhood" value="' + esc(addr.sublocality || "") + '">') +
+            '</div><div class="prof-grid3">' +
+            fieldHtml("Cidade", '<input type="text" class="prof-f-city" value="' + esc(addr.locality || "") + '">') +
+            fieldHtml("UF", '<input type="text" class="prof-f-state" value="' + esc(addr.administrativeArea || "") + '" maxlength="2">') +
+            fieldHtml("CEP", '<input type="text" class="prof-f-zip" value="' + esc(addr.postalCode || "") + '">') +
+            '</div></div>' +
+            '<div class="prof-grid2">' +
+            fieldHtml("Área de atendimento, um código de lugar do Google por linha" +
+              (placeInfos.length ? " (hoje: " + placeInfos.map(p => p.placeName).join(" · ") + ")" : ""),
+              '<textarea class="prof-f-area" rows="3">' + esc(placeInfos.map(p => p.placeId).join("\n")) + '</textarea>', true) +
+            fieldHtml("Data de abertura", '<input type="date" class="prof-f-opening" value="' + openingValue + '">') +
+            fieldHtml("Situação", '<select class="prof-f-status">' +
+              '<option value="OPEN"' + (f.openInfo?.status !== "CLOSED_TEMPORARILY" ? " selected" : "") + '>Aberta</option>' +
+              '<option value="CLOSED_TEMPORARILY"' + (f.openInfo?.status === "CLOSED_TEMPORARILY" ? " selected" : "") + '>Temporariamente fechada</option></select>') +
+            '</div>' + footerHtml("fields", "Gravar dados");
 
           const attrs = details.attributes || {};
           const attrControl = attr => {
             const current = attr.current || null;
-            if (attr.valueType === "BOOL") {
-              const value = current?.values?.[0];
-              return '<label style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">' + esc(attr.displayName) +
-                '<select class="companies-search prof-attr" data-name="' + esc(attr.name) + '" data-type="BOOL" data-current="' + (value === undefined ? "" : String(value)) + '">' +
-                '<option value=""' + (value === undefined ? " selected" : "") + '>Não informado</option>' +
-                '<option value="true"' + (value === true ? " selected" : "") + '>Sim</option>' +
-                '<option value="false"' + (value === false ? " selected" : "") + '>Não</option></select></label>';
-            }
-            if (attr.valueType === "URL") {
-              const value = current?.uriValues?.[0]?.uri || "";
-              return '<label>' + esc(attr.displayName) + '<input type="text" class="companies-search prof-attr" data-name="' + esc(attr.name) +
-                '" data-type="URL" data-current="' + esc(value) + '" value="' + esc(value) + '" placeholder="https://..."></label>';
-            }
             if (attr.valueType === "REPEATED_ENUM") {
               const chosen = new Set(current?.repeatedEnumValue?.setValues || []);
-              return '<div><strong>' + esc(attr.displayName) + '</strong><div style="display:flex;gap:10px;flex-wrap:wrap;margin:6px 0">' +
-                (attr.valueMetadata || []).map(option =>
-                  '<label style="display:flex;gap:6px;align-items:center"><input type="checkbox" class="prof-attr-enum" data-name="' + esc(attr.name) +
-                  '" value="' + esc(option.value) + '"' + (chosen.has(option.value) ? " checked" : "") + '> ' + esc(option.displayName) + '</label>').join("") +
-                '</div></div>';
+              return '<div class="prof-attr-block"><span class="prof-attr-label">' + esc(attr.displayName) + '</span>' +
+                '<div class="prof-chips">' + (attr.valueMetadata || []).map(option =>
+                  '<label class="prof-chip"><input type="checkbox" class="prof-attr-enum" data-name="' + esc(attr.name) +
+                  '" value="' + esc(option.value) + '"' + (chosen.has(option.value) ? " checked" : "") + '><span>' +
+                  esc(option.displayName) + '</span></label>').join("") + '</div></div>';
             }
-            const value = current?.values?.[0] ?? "";
-            return '<label>' + esc(attr.displayName) + '<select class="companies-search prof-attr" data-name="' + esc(attr.name) +
-              '" data-type="ENUM" data-current="' + esc(value) + '"><option value="">Não informado</option>' +
-              (attr.valueMetadata || []).map(option =>
-                '<option value="' + esc(option.value) + '"' + (String(option.value) === String(value) ? " selected" : "") + '>' + esc(option.displayName) + '</option>').join("") +
-              '</select></label>';
+            let control;
+            if (attr.valueType === "BOOL") {
+              const value = current?.values?.[0];
+              control = '<select class="prof-attr" data-name="' + esc(attr.name) + '" data-type="BOOL" data-current="' +
+                (value === undefined ? "" : String(value)) + '">' +
+                '<option value=""' + (value === undefined ? " selected" : "") + '>Não informado</option>' +
+                '<option value="true"' + (value === true ? " selected" : "") + '>Sim</option>' +
+                '<option value="false"' + (value === false ? " selected" : "") + '>Não</option></select>';
+            } else if (attr.valueType === "URL") {
+              const value = current?.uriValues?.[0]?.uri || "";
+              control = '<input type="text" class="prof-attr" data-name="' + esc(attr.name) +
+                '" data-type="URL" data-current="' + esc(value) + '" value="' + esc(value) + '" placeholder="https://...">';
+            } else {
+              const value = current?.values?.[0] ?? "";
+              control = '<select class="prof-attr" data-name="' + esc(attr.name) +
+                '" data-type="ENUM" data-current="' + esc(value) + '"><option value="">Não informado</option>' +
+                (attr.valueMetadata || []).map(option =>
+                  '<option value="' + esc(option.value) + '"' + (String(option.value) === String(value) ? " selected" : "") + '>' +
+                  esc(option.displayName) + '</option>').join("") + '</select>';
+            }
+            return '<div class="prof-attr-row"><span class="prof-attr-label">' + esc(attr.displayName) + '</span>' +
+              '<span class="prof-attr-control">' + control + '</span></div>';
           };
           const attrGroups = [...new Set((attrs.attributes || []).map(a => a.groupDisplayName || "Outros"))];
           const attributesHtml = attrs.availableError && !(attrs.attributes || []).length
-            ? '<p>Não foi possível listar os atributos desta categoria agora: ' + esc(attrs.availableError) + '</p>'
-            : '<p>' + (attrs.configuredCount || 0) + ' de ' + (attrs.availableCount || 0) + ' atributos preenchidos. Só o que você mexer é enviado.</p>' +
-              attrGroups.map(group => '<div class="dash-section-title">' + esc(group) + '</div>' +
-                (attrs.attributes || []).filter(a => (a.groupDisplayName || "Outros") === group).map(attrControl).join("")).join("") +
-              previewButtons("attrs", "Gravar atributos");
+            ? '<p class="prof-hint">Não foi possível listar os atributos desta categoria agora: ' + esc(attrs.availableError) + '</p>'
+            : '<p class="prof-hint">Só o que você mexer é enviado.</p>' +
+              attrGroups.map(group => '<div class="prof-subsection"><h4>' + esc(group) + '</h4>' +
+                (attrs.attributes || []).filter(a => (a.groupDisplayName || "Outros") === group).map(attrControl).join("") +
+                '</div>').join("") +
+              footerHtml("attrs", "Gravar atributos");
 
           const place = details.placeActions || {};
           const placeLabels = { APPOINTMENT: "Agendar", ONLINE_APPOINTMENT: "Agendar online", DINING_RESERVATION: "Reservar mesa",
             FOOD_ORDERING: "Pedir comida", FOOD_DELIVERY: "Delivery", FOOD_TAKEOUT: "Retirar no local",
             SHOP_ONLINE: "Comprar online", SOLOPRENEUR_APPOINTMENT: "Agendar (autônomo)" };
           const placeHtml = place.error
-            ? '<p>' + esc(place.error) + '</p>'
-            : '<p>Botões que aparecem na ficha levando para agendamento, reserva, pedido ou compra.</p>' +
+            ? '<p class="prof-hint">' + esc(place.error) + '</p>'
+            : '<p class="prof-hint">Botões que aparecem na ficha levando para agendamento, reserva, pedido ou compra.</p>' +
               ((place.links || []).length
-                ? '<ul style="margin:8px 0;padding-left:18px">' + place.links.map(link =>
-                    '<li>' + esc(placeLabels[link.placeActionType] || link.placeActionType) + ' · ' + esc(link.uri) +
-                    ' <button type="button" class="btn secondary prof-place-delete" data-name="' + esc(link.name) + '">Apagar</button></li>').join("") + '</ul>'
-                : '<p>Nenhum botão de ação ainda.</p>') +
-              '<label>Tipo de botão<select class="companies-search prof-place-type">' +
-              (place.types || []).map(t => '<option value="' + esc(t.placeActionType) + '">' + esc(placeLabels[t.placeActionType] || t.displayName) + '</option>').join("") +
-              '</select></label>' +
-              '<label>Link do botão<input type="text" class="companies-search prof-place-uri" placeholder="https://..."></label>' +
-              previewButtons("place", "Adicionar botão");
+                ? place.links.map(link =>
+                    '<div class="prof-list-row"><div class="prof-list-main"><strong>' +
+                    esc(placeLabels[link.placeActionType] || link.placeActionType) + '</strong><small>' + esc(link.uri) + '</small></div>' +
+                    '<div class="prof-list-actions"><button type="button" class="btn secondary prof-place-delete" data-name="' +
+                    esc(link.name) + '">Apagar</button></div></div>').join("")
+                : '<p class="prof-hint">Nenhum botão de ação ainda.</p>') +
+              '<div class="prof-grid2">' +
+              fieldHtml("Tipo de botão", '<select class="prof-place-type">' +
+                (place.types || []).map(t => '<option value="' + esc(t.placeActionType) + '">' +
+                  esc(placeLabels[t.placeActionType] || t.displayName) + '</option>').join("") + '</select>') +
+              fieldHtml("Link do botão", '<input type="text" class="prof-place-uri" placeholder="https://...">') +
+              '</div>' + footerHtml("place", "Adicionar botão");
 
           const admins = details.admins || {};
           const adminsHtml = admins.error
-            ? '<p>' + esc(admins.error) + '</p>'
-            : '<p>Quem tem acesso à ficha no Google. Convite só vale depois que a pessoa aceita no e-mail dela.</p>' +
+            ? '<p class="prof-hint">' + esc(admins.error) + '</p>'
+            : '<p class="prof-hint">Quem tem acesso à ficha no Google. Convite só vale depois que a pessoa aceita no e-mail dela.</p>' +
               ((admins.admins || []).length
-                ? '<ul style="margin:8px 0;padding-left:18px">' + admins.admins.map(admin =>
-                    '<li>' + esc(admin.adminName || ("Conta " + String(admin.name || "").split("/").pop().slice(-6))) + ' · ' +
+                ? admins.admins.map(admin =>
+                    '<div class="prof-list-row"><div class="prof-list-main"><strong>' +
+                    esc(admin.adminName || ("Conta " + String(admin.name || "").split("/").pop().slice(-6))) + '</strong><small>' +
                     (admin.role === "OWNER" ? "Proprietário" : admin.role === "MANAGER" ? "Gerente" : esc(admin.role)) +
-                    (admin.pendingInvitation ? " · convite pendente" : "") +
-                    ' <button type="button" class="btn secondary prof-admin-remove" data-name="' + esc(admin.name) + '">Remover</button></li>').join("") + '</ul>'
-                : '<p>Nenhum administrador listado.</p>') +
-              '<label>E-mail para convidar<input type="email" class="companies-search prof-admin-email" placeholder="nome@empresa.com.br"></label>' +
-              '<label>Papel<select class="companies-search prof-admin-role"><option value="MANAGER">Gerente</option><option value="OWNER">Proprietário</option></select></label>' +
-              previewButtons("admin", "Enviar convite");
+                    (admin.pendingInvitation ? " · convite pendente" : "") + '</small></div>' +
+                    '<div class="prof-list-actions"><button type="button" class="btn secondary prof-admin-remove" data-name="' +
+                    esc(admin.name) + '">Remover</button></div></div>').join("")
+                : '<p class="prof-hint">Nenhum administrador listado.</p>') +
+              '<div class="prof-grid2">' +
+              fieldHtml("E-mail para convidar", '<input type="email" class="prof-admin-email" placeholder="nome@empresa.com.br">') +
+              fieldHtml("Papel", '<select class="prof-admin-role"><option value="MANAGER">Gerente</option><option value="OWNER">Proprietário</option></select>') +
+              '</div>' + footerHtml("admin", "Enviar convite");
 
           const ver = details.verification || {};
           const methodLabels = { ADDRESS: "Cartão postal no endereço", EMAIL: "E-mail", PHONE_CALL: "Ligação", SMS: "SMS", AUTO: "Automática" };
+          const verSummary = ver.hasVoiceOfMerchant === true ? "Verificada"
+            : ver.hasVoiceOfMerchant === false ? "Sem verificação ativa" : "Status não confirmado";
           const verificationHtml =
-            '<p>' + (ver.hasVoiceOfMerchant === true
+            '<div class="prof-status ' + (ver.hasVoiceOfMerchant === true ? "is-ok" : "is-warn") + '">' +
+            (ver.hasVoiceOfMerchant === true
               ? "Ficha verificada e sob controle da empresa."
               : ver.hasVoiceOfMerchant === false
                 ? "Ficha sem verificação ativa. Escolha um método abaixo para iniciar."
-                : "Não foi possível confirmar a verificação agora.") + '</p>' +
-            (ver.stateError ? '<p>' + esc(ver.stateError) + '</p>' : '') +
+                : "Não foi possível confirmar a verificação agora.") + '</div>' +
+            (ver.stateError ? '<p class="prof-hint">' + esc(ver.stateError) + '</p>' : '') +
             ((ver.options || []).length
-              ? '<label>Método de verificação<select class="companies-search prof-ver-method">' +
-                ver.options.map(option => '<option value="' + esc(option.method) + '">' + esc(methodLabels[option.method] || option.method) + '</option>').join("") +
-                '</select></label>' + previewButtons("ver", "Iniciar verificação")
+              ? '<div class="prof-grid2">' + fieldHtml("Método de verificação",
+                  '<select class="prof-ver-method">' +
+                  ver.options.map(option => '<option value="' + esc(option.method) + '">' +
+                    esc(methodLabels[option.method] || option.method) + '</option>').join("") + '</select>') +
+                '</div>' + footerHtml("ver", "Iniciar verificação")
               : '') +
             ((ver.verifications || []).length
-              ? '<p>Verificações já iniciadas: ' + esc(ver.verifications.map(v => (methodLabels[v.method] || v.method) + " · " + (v.state || "")).join(" · ")) + '</p>' +
-                '<label>Código recebido pela empresa<input type="text" class="companies-search prof-ver-pin" inputmode="numeric"></label>' +
-                previewButtons("verpin", "Concluir com o código")
+              ? '<p class="prof-hint">Verificações já iniciadas: ' +
+                esc(ver.verifications.map(v => (methodLabels[v.method] || v.method) + " · " + (v.state || "")).join(" · ")) + '</p>' +
+                '<div class="prof-grid2">' + fieldHtml("Código recebido pela empresa",
+                  '<input type="text" class="prof-ver-pin" inputmode="numeric">') + '</div>' +
+                footerHtml("verpin", "Concluir com o código")
               : '');
 
           extraBox.innerHTML =
-            sectionHtml("Dados da ficha", fieldsHtml) +
-            sectionHtml("Atributos da ficha", attributesHtml) +
-            sectionHtml("Botões de ação", placeHtml) +
-            sectionHtml("Administradores", adminsHtml) +
-            sectionHtml("Verificação", verificationHtml);
+            sectionHtml("Dados da ficha", fieldsSummary, fieldsHtml, false) +
+            sectionHtml("Atributos da ficha",
+              (attrs.configuredCount || 0) + " de " + (attrs.availableCount || 0) + " preenchidos", attributesHtml, false) +
+            sectionHtml("Botões de ação",
+              place.error ? "Indisponível no projeto" : (place.links || []).length + " botão(ões)", placeHtml, false) +
+            sectionHtml("Administradores",
+              admins.error ? "Indisponível agora" : (admins.admins || []).length + " administrador(es)", adminsHtml, false) +
+            sectionHtml("Verificação", verSummary, verificationHtml, false);
 
           wire(".prof-fields-preview", ".prof-fields-confirm", ".prof-fields-msg", () => {
             const fields = {};
@@ -893,17 +1142,6 @@
             }
             changed("openingDate", content.querySelector(".prof-f-opening").value, openingValue);
             changed("status", content.querySelector(".prof-f-status").value, f.openInfo?.status || "OPEN");
-            const specialDate = content.querySelector(".prof-f-special-date").value;
-            if (specialDate) {
-              const [year, month, day] = specialDate.split("-").map(Number);
-              const period = { startDate: { year, month, day }, endDate: { year, month, day } };
-              if (content.querySelector(".prof-f-special-closed").checked) period.closed = true;
-              else {
-                period.openTime = parseTime(content.querySelector(".prof-f-special-from").value);
-                period.closeTime = parseTime(content.querySelector(".prof-f-special-to").value);
-              }
-              fields.specialHours = [...special, period];
-            }
             if (!Object.keys(fields).length) throw new Error("Nada mudou nos dados da ficha.");
             return { action: "location-fields-update", body: { fields } };
           }, data => "Prévia: grava " + (data.updateMask || []).join(", ") + ". " + (data.warning || ""));
@@ -939,14 +1177,12 @@
           }, data => "Prévia: botão " + (placeLabels[data.placeActionType] || data.placeActionType) + " para " + data.uri + ".");
           content.querySelectorAll(".prof-place-delete").forEach(btn => {
             btn.addEventListener("click", async () => {
-              const msg = content.querySelector(".prof-place-msg");
               try {
                 const preview = await adminCall("location-place-actions", { action: "delete", name: btn.dataset.name, confirm: false });
                 if (!confirm("Apagar o botão " + (placeLabels[preview.placeActionType] || preview.placeActionType) + " (" + preview.uri + ")?")) return;
                 await adminCall("location-place-actions", { action: "delete", name: btn.dataset.name, confirm: true });
-                msg.textContent = "Botão apagado. Reabra a aba Cadastro para conferir.";
-                btn.disabled = true;
-              } catch (error) { msg.textContent = error.message; }
+                btn.closest(".prof-list-row").remove();
+              } catch (error) { alert(error.message); }
             });
           });
 
@@ -958,14 +1194,12 @@
           }, data => "Prévia: convite de " + (data.role === "OWNER" ? "proprietário" : "gerente") + " para " + data.emailAddress + ". " + (data.warning || ""));
           content.querySelectorAll(".prof-admin-remove").forEach(btn => {
             btn.addEventListener("click", async () => {
-              const msg = content.querySelector(".prof-admin-msg");
               try {
                 const preview = await adminCall("location-admins", { action: "remove", name: btn.dataset.name, confirm: false });
                 if (!confirm("Remover este administrador (" + (preview.role || "") + ") da ficha?")) return;
                 await adminCall("location-admins", { action: "remove", name: btn.dataset.name, confirm: true });
-                msg.textContent = "Administrador removido. Reabra a aba Cadastro para conferir.";
-                btn.disabled = true;
-              } catch (error) { msg.textContent = error.message; }
+                btn.closest(".prof-list-row").remove();
+              } catch (error) { alert(error.message); }
             });
           });
 
@@ -980,7 +1214,7 @@
             return { action: "location-verification", body: { action: "complete", verificationId: pending?.name || "", pin } };
           }, () => "Prévia: concluir a verificação com o código informado.");
         }).catch(error => {
-          extraBox.innerHTML = '<p class="cutoff-msg">Não foi possível carregar o restante do cadastro agora: ' + esc(error.message) + '</p>';
+          extraBox.innerHTML = '<p class="prof-hint">Não foi possível carregar o restante do cadastro agora: ' + esc(error.message) + '</p>';
         });
 
       }).catch(error => {
