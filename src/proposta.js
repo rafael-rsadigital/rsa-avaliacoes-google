@@ -587,11 +587,20 @@
       return;
     }
     try {
-      const response = await fetch("/api/google/admin", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "proposal-public", token, code })
-      });
+      let response;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          response = await fetch("/api/google/admin", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "proposal-public", token, code }),
+            signal: AbortSignal.timeout(12000)
+          });
+          break;
+        } catch (error) {
+          if (attempt === 2) throw new Error("A proposta demorou para carregar. Recarregue a página ou peça um novo link à RSA Digital.");
+        }
+      }
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.message || "Não foi possível abrir esta proposta.");
       renderProposal(box, data.proposal);
