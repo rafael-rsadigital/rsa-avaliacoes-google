@@ -561,10 +561,7 @@
       let response;
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
-          response = await fetch("/api/google/admin", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action: "proposal-public", token, code }),
+          response = await fetch("/api/session?proposal=" + encodeURIComponent(code) + "&token=" + encodeURIComponent(token), {
             signal: AbortSignal.timeout(12000)
           });
           break;

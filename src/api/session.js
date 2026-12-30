@@ -1,8 +1,21 @@
 import { clearSessionCookie, createSessionCookie, hasValidSession, safeEqual } from "../lib/google.js";
+import { getPublicProposal, getPublicProposalByCode } from "../lib/proposals.js";
 
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method === "GET") {
+    const code = String(req.query?.proposal || "");
+    const token = String(req.query?.token || "");
+    if (code || token) {
+      try {
+        const proposal = code
+          ? await getPublicProposalByCode(code, { countView: !hasValidSession(req) })
+          : await getPublicProposal(token, { countView: !hasValidSession(req) });
+        return res.status(200).json({ proposal });
+      } catch (error) {
+        return res.status(error.status || 500).json({ message: error.message || "Não foi possível abrir esta proposta." });
+      }
+    }
     return res.status(200).json({ authenticated: hasValidSession(req) });
   }
   if (req.method === "DELETE") {
