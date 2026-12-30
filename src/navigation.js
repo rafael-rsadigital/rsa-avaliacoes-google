@@ -486,7 +486,8 @@
                 '<strong style="flex:0 0 90px;font-size:13px">' + rival.reviews + (rival.rating !== null ? ' · ' + String(rival.rating).replace('.', ',') + '★' : '') + '</strong></div>';
               }).join("") : '') +
             '<button type="button" class="btn primary" onclick="window.print()" style="margin-top:14px">Imprimir ou salvar em PDF</button>' +
-            '<p class="cutoff-msg">Pontuação interna da RSA Digital, calculada dos dados da ficha. Não é nota do Google.</p>';
+            (keyword && !data.competitorReviews ? '<p class="cutoff-msg" style="color:#b45309;font-weight:600">Não foi possível montar o comparativo de concorrentes para \"' + keyword + '\". Empresa de área de atendimento sem endereço público pode não aparecer na busca da Places API.</p>' : '') +
+            '<p class="cutoff-msg">Faixas: até 54 Crítico · 55 a 79 Atenção · 80 a 89 Bom · 90 a 100 Excelente. Pontuação interna da RSA Digital, calculada dos dados da ficha. Não é nota do Google.</p>';
         }).catch(() => { auditResult.innerHTML = '<div class="nav-placeholder-card"><p>Não foi possível analisar agora.</p></div>'; });
       }
     }

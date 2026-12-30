@@ -402,6 +402,20 @@ export default async function handler(req, res) {
       add("Reputação", "Nota média", rating >= 4.7 ? 12 : rating >= 4.5 ? 10 : rating >= 4 ? 7 : rating >= 3.5 ? 4 : rating ? 2 : 0, 12, rating ? rating.toFixed(2).replace(".", ",") : "Sem avaliações", "Pedir avaliação a cliente satisfeito e cuidar das negativas.");
       let competitorReviews = null;
       const keyword = String(req.body?.keyword || "").trim().slice(0, 120);
+      if (keyword && process.env.PLACES_API_KEY && !location.latlng?.latitude) {
+        try {
+          const query = [location.title, location.address?.locality].filter(Boolean).join(" ");
+          const response = await fetch("https://places.googleapis.com/v1/places:searchText", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Goog-Api-Key": process.env.PLACES_API_KEY,
+              "X-Goog-FieldMask": "places.id,places.location" },
+            body: JSON.stringify({ textQuery: query, pageSize: 1, languageCode: "pt-BR", regionCode: "BR" })
+          });
+          const data = await response.json().catch(() => ({}));
+          const found = data.places?.[0];
+          if (found?.location) { location.latlng = found.location; if (!location.placeId) location.placeId = found.id; }
+        } catch {}
+      }
       if (keyword && process.env.PLACES_API_KEY && location.latlng?.latitude) {
         try {
           const response = await fetch("https://places.googleapis.com/v1/places:searchText", {
@@ -446,7 +460,7 @@ export default async function handler(req, res) {
       const total = items.reduce((sum, item) => sum + item.points, 0);
       const max = items.reduce((sum, item) => sum + item.max, 0);
       const score = Math.round(total / max * 100);
-      return res.status(200).json({ title: location.title, score, band: score >= 80 ? "Bom" : score >= 55 ? "Atenção" : "Crítico", items,
+      return res.status(200).json({ title: location.title, score, band: score >= 90 ? "Excelente" : score >= 80 ? "Bom" : score >= 55 ? "Atenção" : "Crítico", items,
         competitorReviews, facts: { rating: rating ? +rating.toFixed(2) : null, reviews: reviews.length, answered, postsLive: livePosts.length, scheduled: scheduledPosts.length, media: media.length },
         generatedAt: new Date().toISOString() });
     }
