@@ -325,15 +325,16 @@ async function addFiles(fileList) {
   if (firstRow) firstRow.row.scrollIntoView({ block: "nearest" });
 }
 $("drop").addEventListener("click", () => {
-  // A sobreposicao ja fica pintada atras do seletor do aparelho: ao
-  // confirmar a selecao no OK, o iPhone pode demorar preparando os
-  // arquivos antes de devolver a lista, e nesse intervalo a tela ja
-  // mostra o aguarde em tela cheia, animando sem depender de JS.
-  showPreparing("Preparando seus arquivos, aguarde...", 0, 0);
-  void $("preparing").offsetHeight;
+  // Nada de aguarde aqui: enquanto o seletor do aparelho esta aberto
+  // (fototeca, tirar foto, arquivos), nenhuma sobreposicao pode ficar
+  // visivel atras dele. O aguarde so aparece depois do OK pos-selecao,
+  // no evento change, antes de qualquer processamento.
   $("files").click();
 });
-$("files").addEventListener("cancel", () => hidePreparing());
+$("files").addEventListener("cancel", () => {
+  // Cancelou a selecao: nenhuma animacao fica na tela.
+  $("preparing").classList.remove("show");
+});
 $("files").addEventListener("change", e => {
   showPreparing("Preparando seus arquivos, aguarde...", 0, 0);
   const files = Array.from(e.target.files || []);
