@@ -11,7 +11,7 @@ export default async function handler(req, res) {
         const proposal = code
           ? await getPublicProposalByCode(code, { countView: !hasValidSession(req) })
           : await getPublicProposal(token, { countView: !hasValidSession(req) });
-        return res.status(200).json({ proposal });
+        return res.status(200).json(proposal);
       } catch (error) {
         return res.status(error.status || 500).json({ message: error.message || "Não foi possível abrir esta proposta." });
       }
