@@ -225,3 +225,7 @@ img,video{max-width:100%}
 .proposal-modal-yes{background:#16a34a!important;color:#fff;border-color:#16a34a!important}
 
 .logo-sumup{height:40px;max-width:150px}
+
+.proposal-product-logo{max-width:100%}
+.logo-sumup{max-width:100%;width:auto}
+@media(max-width:640px){.proposal-product{overflow:hidden}.proposal-product-logo{max-width:100%}}
