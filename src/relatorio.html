@@ -9,12 +9,12 @@
   <link rel="stylesheet" href="/report.css">
   <style>
     *{box-sizing:border-box}body{margin:0;background:#eef2f6;color:#17263a;font-family:Arial,sans-serif}
-    .page{max-width:1040px;margin:0 auto;padding:28px 18px 44px}
-    .toolbar{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:18px}
-    .brand{font-weight:800;letter-spacing:.08em}.brand span{display:block;font-size:11px;color:#5d6d80;letter-spacing:.14em;text-transform:uppercase;margin-top:3px}
-    button{border:0;border-radius:10px;background:#17263a;color:#fff;padding:12px 18px;font-weight:700;cursor:pointer}
-    button:hover{background:#243a56}.state{background:#fff;border:1px solid #dbe3ec;border-radius:16px;padding:28px;line-height:1.6}
-    .state h1{margin-top:0}.error{border-color:#efb3b8;background:#fff5f6}
+    .page{max-width:1040px;margin:0 auto;padding:18px 14px 28px}
+    .toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
+    .brand{font-weight:800;letter-spacing:.08em;font-size:14px}.brand span{display:block;font-size:10px;color:#5d6d80;letter-spacing:.14em;text-transform:uppercase;margin-top:2px}
+    button{border:0;border-radius:8px;background:#17263a;color:#fff;padding:9px 14px;font-size:13px;font-weight:700;cursor:pointer}
+    button:hover{background:#243a56}.state{background:#fff;border:1px solid #dbe3ec;border-radius:12px;padding:18px;line-height:1.55;font-size:14px}
+    .state h1{margin-top:0;font-size:20px}.error{border-color:#efb3b8;background:#fff5f6}
     @media print{.page{max-width:none;padding:0}.toolbar{display:none}}
   </style>
 </head>
@@ -33,7 +33,7 @@
       const pdfBtn = document.getElementById("pdfBtn");
       const params = new URLSearchParams(location.search);
       const token = params.get("token") || "";
-      const code = params.get("code") || "";
+      const code = params.get("code") || (location.pathname.match(/^\/r\/([A-Za-z0-9]{8})\/?$/) || [])[1] || "";
       pdfBtn.addEventListener("click", () => window.print());
       if (!token && !code) {
         box.innerHTML = '<div class="state error"><h1>Link incompleto</h1><p>Este endereço não traz a chave do relatório. Peça um novo link à RSA Digital.</p></div>';
