@@ -366,7 +366,7 @@ export default async function handler(req, res) {
       for (const candidate of candidates) {
         try {
           [reviews, posts, media] = await Promise.all([
-            listGoogleReviews(candidate.accessToken, candidate, true, 0),
+            listGoogleReviews(candidate.accessToken, candidate, false, 0),
             listGoogleLocalPosts(candidate.accessToken, candidate.name).catch(() => []),
             listGoogleMedia(candidate.accessToken, candidate.name).catch(() => [])
           ]);
@@ -379,8 +379,11 @@ export default async function handler(req, res) {
       const rating = rated.length ? rated.reduce((sum, r) => sum + stars[r.starRating], 0) / rated.length : null;
       const answered = reviews.filter((r) => r.hasReply).length;
       const lastReviewDays = daysSince(reviews[0]?.createTime);
-      const livePosts = posts.filter((post) => post.state === "LIVE");
+      const byDateDesc = (a, b) => String(b.createTime || "").localeCompare(String(a.createTime || ""));
+      const livePosts = posts.filter((post) => post.state === "LIVE").sort(byDateDesc);
       const scheduledPosts = posts.filter((post) => post.state === "SCHEDULED");
+      reviews.sort((a, b) => String(b.createTime || "").localeCompare(String(a.createTime || "")));
+      media.sort(byDateDesc);
       const lastPostDays = daysSince(livePosts[0]?.createTime);
       const lastMediaDays = daysSince(media[0]?.createTime);
       const items = [];
