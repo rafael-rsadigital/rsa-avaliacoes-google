@@ -234,3 +234,5 @@ img,video{max-width:100%}
 .proposal-analysis-bar em{position:absolute;top:50%;transform:translate(-50%,-50%);font-style:normal;font-size:11px;font-weight:700;color:#374151}
 .bar-ruim{left:20%}.bar-razoavel{left:55%}.bar-bom{left:85%}
 .proposal-analysis-bar span{top:-2px;height:24px}
+.proposal-analysis-bar{position:relative;height:22px;overflow:hidden}
+.proposal-analysis-bar em{display:block;position:absolute;top:0;height:22px;line-height:22px;transform:translateX(-50%);white-space:nowrap}
