@@ -799,6 +799,18 @@
         if (!response.ok) throw new Error(data.message || "Análise não concluída.");
         msg.textContent = "";
         const pillars = [...new Set(data.items.map(i => i.pillar))];
+        const weak = data.items.filter(i => i.fix).sort((a, b) => (b.max - b.points) - (a.max - a.points));
+        const keywordText = q(".geogrid-keyword").value.trim();
+        const summaryText = data.score >= 80
+          ? "A ficha da " + data.title + " já está bem montada, com nota " + data.score + " de 100. O trabalho aqui é de refinamento e constância: manter postagens e fotos recentes, responder avaliações e seguir pedindo avaliação para não perder espaço para quem vem atrás."
+          : data.score >= 55
+          ? "A ficha da " + data.title + " funciona, mas está deixando cliente na mesa, com nota " + data.score + " de 100. Quem procura " + (keywordText || "pelo serviço") + " na região compara nota, quantidade de avaliações, fotos e informações antes de chamar no WhatsApp, e hoje " + (weak[0] ? "o ponto mais fraco é " + weak[0].label.toLowerCase() : "há pontos básicos em aberto") + "."
+          : "A ficha da " + data.title + " está em nível crítico, com nota " + data.score + " de 100. Para quem procura " + (keywordText || "pelo serviço") + " no Google, ela passa menos confiança que os concorrentes da região e perde contato antes mesmo da conversa começar.";
+        const opportunityText = (data.competitorReviews
+          ? "Para a busca \"" + data.competitorReviews.keyword + "\", os concorrentes têm em média " + data.competitorReviews.average + " avaliações e a empresa está na posição " + data.competitorReviews.position + " de " + data.competitorReviews.total + " nesse quesito. "
+          : "") + (weak.length
+          ? "Corrigindo primeiro " + weak.slice(0, 3).map(i => i.label.toLowerCase()).join(", ") + ", a ficha ganha presença e confiança sem precisar de anúncio."
+          : "Com a base pronta, o próximo passo é constância e prova social.");
         result.innerHTML =
           '<h3 style="margin:14px 0 2px">' + data.title + '</h3><p class="cutoff-msg">' + data.address + '</p>' +
           '<div style="text-align:center;margin:10px 0"><svg width="260" height="150" viewBox="0 0 260 150">' +
@@ -809,6 +821,7 @@
           '<circle cx="130" cy="130" r="8" fill="#111827"/></svg>' +
           '<div style="font-size:34px;font-weight:800;margin-top:-28px">' + data.score + '</div>' +
           '<div class="cutoff-msg">Pontuação da ficha · ' + data.band + ' · ' + (data.facts.rating ? String(data.facts.rating).replace(".", ",") + '★ · ' : '') + data.facts.reviews + ' avaliações</div></div>' +
+          '<div class="dash-section-title">Resumo e oportunidade</div><p style="margin:8px 0;line-height:1.55">' + summaryText + '</p><p style="margin:8px 0;line-height:1.55">' + opportunityText + '</p>' +
           pillars.map(pillar => '<div class="dash-section-title">' + pillar + '</div>' +
             data.items.filter(i => i.pillar === pillar).map(i =>
               '<div style="margin:12px 0"><strong>' + i.label + '</strong> · ' + i.points + '/' + i.max + ' · ' + i.detail +
@@ -829,7 +842,7 @@
           '<p class="cutoff-msg">Análise de dados públicos da ficha, sem acesso à conta da empresa. Postagens, respostas e desempenho interno só aparecem com acesso. Pontuação interna da RSA Digital, não é nota do Google.</p>';
         result.querySelector(".send-to-proposal").addEventListener("click", () => {
           const fixes = data.items.filter(i => i.fix).map(i => i.label + ": " + i.fix);
-          const insight = "Analisei a ficha da " + data.title + " no Google. A pontuação atual é " + data.score + " de 100 (" + data.band + "), com " +
+          const insight = summaryText + " " + opportunityText + " Analisei a ficha da " + data.title + " no Google. A pontuação atual é " + data.score + " de 100 (" + data.band + "), com " +
             (data.facts.rating ? String(data.facts.rating).replace(".", ",") + " de nota e " : "") + data.facts.reviews + " avaliações." +
             (data.competitorReviews ? " Para a busca \"" + data.competitorReviews.keyword + "\", a média dos concorrentes da região é de " + data.competitorReviews.average +
               " avaliações e a empresa está na posição " + data.competitorReviews.position + " de " + data.competitorReviews.total + " em quantidade de avaliações." : "");
