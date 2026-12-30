@@ -1,4 +1,5 @@
 import { hasValidSession, listGoogleLocalPosts, listGoogleMedia, listGoogleReviews, listLocationsAcrossAccounts, safeEqual } from "../lib/google.js";
+import { getGoogleLocationProfileDetails, parsePubSubEvent, recordProfileEvent } from "../lib/profile.js";
 import { getVoiceProfiles, saveVoiceProfile, getHiddenLocations, saveHiddenLocation } from "../lib/voice.js";
 import { listPhotos, listVideos } from "../lib/photos.js";
 import { getActor, actorAccountScope } from "../lib/auth.js";
@@ -82,6 +83,25 @@ async function buildHealth(locations, cutoffTime = () => 0) {
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST") return res.status(405).json({ message: "Método não permitido." });
+  // Push do Pub/Sub com eventos do Perfil da Empresa (avaliação nova, edição
+  // do Google, foto de cliente). Reaproveita esta rota, sem função nova e
+  // sem disparar WhatsApp nem e-mail: o evento fica registrado e aparece na
+  // Visão Geral da ficha e no painel. Se PUBSUB_PUSH_TOKEN estiver salvo na
+  // Vercel, a assinatura precisa chamar com ?token= igual.
+  if (req.body?.message?.data && req.body?.subscription) {
+    const expected = process.env.PUBSUB_PUSH_TOKEN;
+    if (expected && !safeEqual(req.query?.token, expected)) {
+      return res.status(401).json({ message: "Token do push inválido." });
+    }
+    try {
+      const event = parsePubSubEvent(req.body);
+      if (event) await recordProfileEvent(event);
+      return res.status(200).json({ ok: true, recorded: Boolean(event) });
+    } catch {
+      // Responder 200 evita o Pub/Sub reenviar o mesmo evento sem parar.
+      return res.status(200).json({ ok: true, recorded: false });
+    }
+  }
   const actor = await getActor(req);
   if (!actor && !hasValidSession(req) && (!process.env.GOOGLE_CONNECT_SECRET || !safeEqual(req.body?.key, process.env.GOOGLE_CONNECT_SECRET))) {
     return res.status(401).json({ message: "Entre na Central para ver a caixa de entrada." });
@@ -488,6 +508,24 @@ export default async function handler(req, res) {
       const desc = String(location.description || "");
       add("Cadastro", "Descrição", desc.length >= 250 ? 5 : desc.length ? 2 : 0, 5, desc.length + " caracteres", "Escrever descrição com serviços, cidade e diferenciais.");
       add("Cadastro", "Endereço ou área", location.address || location.serviceArea ? 5 : 0, 5, location.address ? "Endereço público" : location.serviceArea ? "Área de atendimento" : "Não informado", "Confirmar endereço ou área de atendimento.");
+      // Atributos e verificação entram na pontuação quando o Google responde;
+      // se a leitura falhar, o item fica fora em vez de punir a ficha.
+      try {
+        const profile = await getGoogleLocationProfileDetails(location.accessToken, location.name, ["attributes", "verification", "fields"]);
+        const attrs = profile.attributes || {};
+        if (attrs.availableCount > 0) {
+          const filled = attrs.configuredCount || 0;
+          add("Cadastro", "Atributos da ficha", filled >= 6 ? 5 : filled >= 3 ? 3 : filled >= 1 ? 2 : 0, 5,
+            filled + " de " + attrs.availableCount + " atributos preenchidos",
+            "Preencher atributos da categoria na aba Cadastro: acessibilidade, pagamento, estacionamento e serviços.");
+        }
+        const verified = profile.verification?.hasVoiceOfMerchant ?? profile.fields?.metadata?.hasVoiceOfMerchant;
+        if (verified !== null && verified !== undefined) {
+          add("Cadastro", "Verificação da ficha", verified ? 5 : 0, 5,
+            verified ? "Verificada e sob controle da empresa" : "Sem verificação ativa",
+            "Concluir a verificação na aba Cadastro para ter controle total da ficha.");
+        }
+      } catch {}
       add("Reputação", "Nota média", rating >= 4.7 ? 12 : rating >= 4.5 ? 10 : rating >= 4 ? 7 : rating >= 3.5 ? 4 : rating ? 2 : 0, 12, rating ? rating.toFixed(2).replace(".", ",") : "Sem avaliações", "Pedir avaliação a cliente satisfeito e cuidar das negativas.");
       let competitorReviews = null;
       const keyword = String(req.body?.keyword || "").trim().slice(0, 120);

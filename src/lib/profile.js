@@ -32,7 +32,7 @@ async function googleRequest(url, token, options = {}) {
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     let message = data.error?.message || data.message || ("Erro na API Google (" + response.status + ").");
-    const disabled = /([a-z]+\.googleapis\.com) has not been used|SERVICE_DISABLED/i.exec(message);
+    const disabled = /has not been used|is disabled|SERVICE_DISABLED/i.test(message) ? /apis\/api\/([a-z]+\.googleapis\.com)/i.exec(message) : null;
     if (disabled) {
       const names = {
         "mybusinessplaceactions.googleapis.com": "Botões de ação (Place Actions)",
