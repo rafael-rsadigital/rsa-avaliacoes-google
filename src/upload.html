@@ -164,7 +164,7 @@ async function prepare(file) {
     } catch {
       // Alguns celulares travam na conversão. Envia o HEIC original;
       // a conversão é feita depois, na hora de usar a foto.
-      return { blob: file, extension: "heic", type: "image/heic" };
+      return { blob: file, extension: "heic", type: "application/octet-stream" };
     }
   }
   const extension = (file.name.split(".").pop() || "jpg").toLowerCase();
