@@ -474,14 +474,6 @@
       doc.append(others);
     }
 
-    if (content.paymentText) {
-        const notes = el("div", "proposal-payment-notes");
-        paragraphs(notes, content.paymentText);
-        payment.append(notes);
-      }
-      doc.append(payment);
-    }
-
     if (content.paymentText || content.paymentOptionsText || (content.plans || []).length) {
       const payment = section("Formas de pagamento");
       payment.id = "pagamento";
@@ -499,7 +491,14 @@
         });
         payment.append(list);
       }
-  
+      if (content.paymentText) {
+        const notes = el("div", "proposal-payment-notes");
+        paragraphs(notes, content.paymentText);
+        payment.append(notes);
+      }
+      doc.append(payment);
+    }
+
     if ((content.faq || []).length) {
       const faq = section("Perguntas frequentes");
       const list = el("div", "proposal-faq");
