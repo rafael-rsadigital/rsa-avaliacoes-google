@@ -759,8 +759,12 @@
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.message || "Busca não concluída.");
         msg.textContent = data.results.length ? "Escolha a empresa certa:" : "Nenhuma empresa encontrada.";
-        q(".geogrid-prospect-results").innerHTML = data.results.map((item, index) =>
-          '<button type="button" class="btn secondary geogrid-prospect-pick" data-index="' + index + '" style="margin:4px 6px 0 0">' + item.title + (item.address ? " · " + item.address : "") + '</button>').join("");
+        q(".geogrid-prospect-results").innerHTML = '<div style="display:grid;gap:8px;margin-top:8px">' + data.results.map((item, index) =>
+          '<div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:12px">' +
+          '<div><strong>' + item.title + '</strong>' + (item.rating ? ' <span>' + String(item.rating).replace(".", ",") + '★ (' + item.reviewCount + ')</span>' : ' <span>sem avaliações</span>') +
+          '<div style="color:#6b7280;font-size:13px">' + [item.category, item.address].filter(Boolean).join(" · ") + '</div>' +
+          '<div style="font-size:13px;margin-top:4px">' + (item.website ? 'Site: ' + item.website : '<span style="color:#b91c1c;font-weight:700">Sem site</span>') + ' · ' + (item.phone ? 'Tel/WhatsApp: ' + item.phone : '<span style="color:#b91c1c;font-weight:700">Sem telefone</span>') + '</div></div>' +
+          '<button type="button" class="btn secondary geogrid-prospect-pick" data-index="' + index + '">Prospectar</button></div>').join("") + '</div>';
         section.querySelectorAll(".geogrid-prospect-pick").forEach((button) => button.addEventListener("click", () => {
           prospect = data.results[Number(button.dataset.index)];
           manualCenter = null;

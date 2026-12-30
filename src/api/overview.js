@@ -204,14 +204,19 @@ export default async function handler(req, res) {
       if (req.body?.action === "prospect-search") {
         const query = String(req.body?.query || "").trim();
         if (!query) return res.status(400).json({ message: "Informe o nome da empresa e a cidade." });
-        const places = await placesSearch(query, "places.id,places.displayName,places.formattedAddress,places.location", { pageSize: 6 });
+        const places = await placesSearch(query, "places.id,places.displayName,places.formattedAddress,places.location,places.rating,places.userRatingCount,places.websiteUri,places.nationalPhoneNumber,places.primaryTypeDisplayName", { pageSize: 20 });
         return res.status(200).json({
           results: places.map((place) => ({
             placeId: place.id,
             title: place.displayName?.text || "Empresa",
             address: place.formattedAddress || "",
             latitude: place.location?.latitude,
-            longitude: place.location?.longitude
+            longitude: place.location?.longitude,
+            rating: place.rating || null,
+            reviewCount: place.userRatingCount || 0,
+            website: place.websiteUri || "",
+            phone: place.nationalPhoneNumber || "",
+            category: place.primaryTypeDisplayName?.text || ""
           }))
         });
       }
