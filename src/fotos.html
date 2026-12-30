@@ -26,6 +26,8 @@ a{color:#f0cf78}
 <label>Empresa<br><select id="locationSelect"><option value="">Carregando empresas...</option></select></label>
 <p>
 <button class="primary" id="linkBtn">Copiar link fixo do cliente</button>
+<label>Apelido do link (opcional)<br><input id="slugInput" type="text" placeholder="ex.: pablo-motos-centro" style="min-width:260px"></label>
+<button class="secondary" id="slugBtn" type="button">Salvar apelido</button>
 <button id="refreshBtn">Atualizar arquivos</button>
 </p>
 <p id="linkBox"></p>
@@ -104,7 +106,7 @@ let currentLink = "";
 async function showLink() {
   const loc = selectedLocation(); if (!loc) return;
   try {
-    const data = await api("/api/media", { action: "create-link", locationName: loc.name, accountKey: loc.accountKey, title: loc.title });
+    const data = await api("/api/media", { action: "create-link", locationName: loc.name, accountKey: loc.accountKey, title: loc.title + ((loc.address?.sublocality || loc.address?.locality) ? " · " + (loc.address.sublocality || loc.address.locality) : ""), customSlug: $("slugInput").value.trim() });
     currentLink = data.url;
     $("linkBox").innerHTML = 'Link fixo desta ficha, sem expiração: <a target="_blank" rel="noopener"></a>';
     const a = $("linkBox").querySelector("a"); a.href = data.url; a.textContent = data.url;
@@ -112,6 +114,7 @@ async function showLink() {
     $("linkBox").textContent = error.message;
   }
 }
+$("slugBtn").onclick = async () => { await showLink(); $("status").textContent = currentLink ? "Link salvo: " + currentLink : $("status").textContent; };
 $("linkBtn").onclick = async () => {
   if (!currentLink) await showLink();
   if (currentLink) { await navigator.clipboard.writeText(currentLink); $("status").textContent = "Link copiado: " + currentLink; }

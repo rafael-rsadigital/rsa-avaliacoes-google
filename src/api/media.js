@@ -32,9 +32,15 @@ async function photosHandler(req, res) {
   try {
     if (action === "create-link") {
       if (!hasValidSession(req)) return res.status(401).json({ message: "Entre na Central para ver o link." });
-      const { locationName, title } = req.body || {};
+      const { locationName, title, customSlug } = req.body || {};
       const folder = locationFolder(locationName);
-      const slug = slugifyFileName(title, "empresa").slice(0, 40).replace(/-+$/, "") + "-" + photoLinkCode(folder);
+      const cleanCustom = slugifyFileName(customSlug || "", "").slice(0, 60).replace(/-+$/, "");
+      if (customSlug && cleanCustom.length < 3) return res.status(400).json({ message: "Apelido do link muito curto. Use pelo menos 3 letras ou números." });
+      if (cleanCustom) {
+        const existing = await readPhotoLink(cleanCustom).catch(() => null);
+        if (existing?.folder && existing.folder !== folder) return res.status(409).json({ message: "Esse apelido já está em uso por outra empresa. Escolha outro." });
+      }
+      const slug = cleanCustom || slugifyFileName(title, "empresa").slice(0, 40).replace(/-+$/, "") + "-" + photoLinkCode(folder);
       await savePhotoLink(slug, { folder, title: title || "", locationName, updatedAt: new Date().toISOString() });
       const origin = "https://" + req.headers.host;
       return res.status(200).json({ url: origin + "/f/" + slug, slug });
