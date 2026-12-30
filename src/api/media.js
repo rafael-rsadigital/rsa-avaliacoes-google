@@ -2,6 +2,8 @@ import { getGoogleAccessToken, safeEqual, hasValidSession, signState, verifyStat
 import { BANNER_JPEG_BASE64 } from "../lib/banner.js";
 import { cleanupOldPhotos, createSignedUpload, deletePhotos, listPhotos, publicPhotoUrl, cleanupOldVideos, createSignedVideoUpload, deleteVideos, listVideos, publicVideoUrl, slugifyFileName, savePhotoLink, readPhotoLink, convertHeicPhoto, isHeicName } from "../lib/photos.js";
 import { resolveGoogleLocationName } from "../lib/resolve-google-location.js";
+import { getActor, actorLocationRefusal } from "../lib/auth.js";
+import { findManagerById, isLocationActiveForManager, logActivity } from "../lib/managers.js";
 
 const CATEGORIES = new Set(["ADDITIONAL","EXTERIOR","INTERIOR","PRODUCT","AT_WORK","FOOD_AND_DRINK","MENU","COMMON_AREA","ROOMS","TEAMS"]);
 
@@ -31,17 +33,21 @@ async function photosHandler(req, res) {
   const action = req.body?.action;
   try {
     if (action === "create-link") {
-      if (!hasValidSession(req)) return res.status(401).json({ message: "Entre na Central para ver o link." });
+      const actor = await getActor(req);
+      if (!actor) return res.status(401).json({ message: "Entre na Central para ver o link." });
+      const refusal = actorLocationRefusal(actor, { accountKey: req.body?.accountKey, locationName: req.body?.locationName });
+      if (refusal) return res.status(403).json({ message: refusal });
       const { locationName, title, customSlug } = req.body || {};
       const folder = locationFolder(locationName);
       const cleanCustom = slugifyFileName(customSlug || "", "").slice(0, 60).replace(/-+$/, "");
       if (customSlug && cleanCustom.length < 3) return res.status(400).json({ message: "Apelido do link muito curto. Use pelo menos 3 letras ou números." });
       if (cleanCustom) {
         const existing = await readPhotoLink(cleanCustom).catch(() => null);
-        if (existing?.folder && existing.folder !== folder) return res.status(409).json({ message: "Esse apelido já está em uso por outra empresa. Escolha outro." });
+        if (existing?.folder && (existing.folder !== folder || (existing.ownerId || null) !== (actor.type === "manager" ? actor.manager.id : null))) return res.status(409).json({ message: "Esse apelido já está em uso. Escolha outro." });
       }
       const slug = cleanCustom || slugifyFileName(title, "empresa").slice(0, 40).replace(/-+$/, "") + "-" + photoLinkCode(folder);
-      await savePhotoLink(slug, { folder, title: title || "", locationName, updatedAt: new Date().toISOString() });
+      await savePhotoLink(slug, { folder, title: title || "", locationName, ownerId: actor.type === "manager" ? actor.manager.id : null, updatedAt: new Date().toISOString() });
+      if (actor.type === "manager") await logActivity({ managerId: actor.manager.id, action: "photo-link-created", locationId: folder, origin: "central" });
       const origin = "https://" + req.headers.host;
       return res.status(200).json({ url: origin + "/f/" + slug, slug });
     }
@@ -51,6 +57,12 @@ async function photosHandler(req, res) {
       if (!/^[a-z0-9][a-z0-9-]{2,60}$/.test(slug)) throw new Error("Link de envio inválido.");
       const link = await readPhotoLink(slug);
       if (!link?.folder) throw new Error("Link de envio não encontrado. Peça o link novamente.");
+      if (link.ownerId) {
+        const owner = await findManagerById(link.ownerId);
+        if (!owner || owner.status !== "active" || !isLocationActiveForManager(owner, link.folder)) {
+          throw new Error("Este link está indisponível no momento. Fale com a empresa para enviar suas fotos.");
+        }
+      }
       const token = signState({ scope: "photo-upload", folder: link.folder, title: link.title || "", exp: Date.now() + 24 * 60 * 60 * 1000 });
       return res.status(200).json({ title: link.title || "", token });
     }
@@ -79,9 +91,12 @@ async function photosHandler(req, res) {
       return res.status(200).json({ converted });
     }
 
-    if (!hasValidSession(req)) return res.status(401).json({ message: "Entre na Central para gerenciar as fotos." });
+    const actor = await getActor(req);
+    if (!actor) return res.status(401).json({ message: "Entre na Central para gerenciar as fotos." });
 
     if (action === "list") {
+      const refusal = actorLocationRefusal(actor, { locationName: req.body?.locationName });
+      if (refusal) return res.status(403).json({ message: refusal });
       const folder = locationFolder(req.body?.locationName);
       const removed = (await cleanupOldPhotos(folder).catch(() => 0)) + (await cleanupOldVideos(folder).catch(() => 0));
       let listed = await listPhotos(folder);
@@ -102,6 +117,9 @@ async function photosHandler(req, res) {
 
     if (action === "delete") {
       const paths = Array.isArray(req.body?.paths) ? req.body.paths.filter((p) => typeof p === "string" && !p.includes("..")) : [];
+      if (actor.type === "manager" && paths.some((path) => !isLocationActiveForManager(actor.manager, String(path).replace(/^r2:/, "").split("/")[0]))) {
+        return res.status(403).json({ message: "Ficha não encontrada ou sem acesso." });
+      }
       if (!paths.length) throw new Error("Selecione ao menos uma foto ou vídeo.");
       const videoPaths = paths.filter((p) => /\.(mp4|mov)$/i.test(p));
       const photoPaths = paths.filter((p) => !/\.(mp4|mov)$/i.test(p));
@@ -129,7 +147,9 @@ export default async function handler(req, res) {
   const accountKey = req.body?.accountKey;
   const bearerToken = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
   const { locationName, sourceUrl, category = "ADDITIONAL", mediaFormat = "PHOTO" } = req.body || {};
-  if (accountKey && !hasValidSession(req) && (!process.env.GOOGLE_CONNECT_SECRET || !safeEqual(req.body?.key, process.env.GOOGLE_CONNECT_SECRET))) return res.status(401).json({ message: "Chave administrativa inválida para esta conta Google." });
+  const actor = await getActor(req);
+  if (accountKey && !actor && !hasValidSession(req) && (!process.env.GOOGLE_CONNECT_SECRET || !safeEqual(req.body?.key, process.env.GOOGLE_CONNECT_SECRET))) return res.status(401).json({ message: "Chave administrativa inválida para esta conta Google." });
+  if (actor) { const refusal = actorLocationRefusal(actor, { accountKey, locationName }); if (refusal) return res.status(403).json({ message: refusal }); }
   if (!accountKey && !bearerToken) return res.status(401).json({ message: "Conecte sua conta Google novamente." });
   if (!/^accounts\/[^/]+\/locations\/[^/]+$/.test(locationName || "") && !/^locations\/[^/]+$/.test(locationName || "")) return res.status(400).json({ message: "Ficha Google inválida." });
   if (!validPublicImageUrl(sourceUrl || "")) return res.status(400).json({ message: "Informe um link público HTTPS válido para a mídia." });

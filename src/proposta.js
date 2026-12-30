@@ -1,4 +1,4 @@
-/* Página pública da proposta comercial da RSA Digital. */
+/* Página pública da proposta comercial (do Rafael/RSA ou do gestor dono). */
 (() => {
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -67,16 +67,39 @@
     return node;
   }
 
-  function whatsappUrl(content) {
+  // owner null = proposta do Rafael (marca RSA). Gestor: nome/empresa dele.
+  function ownerBrand(proposal) {
+    const owner = proposal?.owner;
+    if (!owner) {
+      return { isManager: false, person: "Rafael Assis", firstName: "Rafael", brand: "RSA Digital Consultoria", greetingBrand: "RSA Digital" };
+    }
+    const person = String(owner.name || "").trim();
+    const brand = String(owner.company || "").trim() || person || "Proposta comercial";
+    return {
+      isManager: true,
+      person,
+      firstName: person.split(/\s+/)[0] || "",
+      brand,
+      greetingBrand: brand
+    };
+  }
+
+  function setToolbarBrand(text) {
+    const brand = document.querySelector(".brand");
+    if (brand) brand.textContent = text;
+  }
+
+  function whatsappUrl(content, owner) {
     const digits = String(content.whatsapp || "").replace(/\D/g, "");
     if (!digits) return "";
-    const message = "Olá, Rafael! Recebi a proposta da RSA Digital para a " +
+    const greeting = owner.firstName ? "Olá, " + owner.firstName + "! " : "Olá! ";
+    const message = greeting + "Recebi a proposta da " + owner.greetingBrand + " para a " +
       (content.companyName || "minha empresa") + " e quero conversar sobre os próximos passos.";
     return "https://wa.me/" + digits + "?text=" + encodeURIComponent(message);
   }
 
-  function whatsappButton(content, label = "Conversar no WhatsApp") {
-    const url = whatsappUrl(content);
+  function whatsappButton(content, label = "Conversar no WhatsApp", owner = ownerBrand(null)) {
+    const url = whatsappUrl(content, owner);
     if (!url) return null;
     const link = el("a", "proposal-button is-whatsapp", label);
     link.href = url;
@@ -87,13 +110,15 @@
 
   function renderProposal(box, proposal) {
     const content = proposal.content || {};
-    document.title = "Proposta para " + (content.companyName || "sua empresa") + " | RSA Digital Consultoria";
+    const owner = ownerBrand(proposal);
+    if (owner.isManager) setToolbarBrand(owner.brand);
+    document.title = "Proposta para " + (content.companyName || "sua empresa") + " | " + owner.brand;
     box.innerHTML = "";
     const doc = el("div", "proposal-doc");
 
     const hero = el("header", "proposal-hero");
     const heroCopy = el("div", "proposal-hero-copy");
-    heroCopy.append(el("div", "proposal-kicker", "RSA Digital Consultoria"));
+    heroCopy.append(el("div", "proposal-kicker", owner.brand));
     heroCopy.append(el("h1", "", "Proposta para " + (content.companyName || "sua empresa")));
     const subtitleParts = [content.segment, content.city].filter(Boolean);
     if (subtitleParts.length) {
@@ -111,7 +136,7 @@
     const metaParts = [];
     if (proposal.createdAt) metaParts.push("Preparada em " + formatDate(proposal.createdAt));
     if (content.validUntil) metaParts.push("válida até " + formatDate(content.validUntil));
-    metaParts.push("por Rafael Assis");
+    if (owner.person) metaParts.push("por " + owner.person);
     heroCopy.append(el("p", "proposal-hero-meta", metaParts.join(" · ")));
     hero.append(heroCopy);
     if (content.coverImageUrl) {
@@ -131,13 +156,13 @@
     }
 
     if (content.aboutText) {
-      const about = section(content.aboutTitle || "Prazer, eu sou Rafael Assis");
+      const about = section(content.aboutTitle || (owner.person ? "Prazer, eu sou " + owner.person : "Um pouco sobre mim"));
       const layout = el("div", content.aboutPhotoUrl ? "proposal-about" : "");
       if (content.aboutPhotoUrl) {
         const photoWrap = el("div", "proposal-about-photo");
         const photo = el("img");
         photo.src = content.aboutPhotoUrl;
-        photo.alt = "Rafael Assis";
+        photo.alt = owner.person || "Foto de apresentação";
         photo.loading = "lazy";
         photoWrap.append(photo);
         layout.append(photoWrap);
@@ -150,7 +175,9 @@
     }
 
     if ((content.testimonials || []).length || (content.videos || []).length) {
-      const testimonials = section("Depoimentos da RSA Digital extraídos do Google");
+      const testimonials = section(owner.isManager
+        ? "Depoimentos extraídos do Google"
+        : "Depoimentos da RSA Digital extraídos do Google");
       testimonials.id = "depoimentos";
       const summary = content.testimonialSummary || {};
       if (summary.rating) {
@@ -168,7 +195,7 @@
         content.testimonials.forEach(item => {
           const card = el("article", "proposal-review");
           const head = el("div", "proposal-review-head");
-          const name = String(item.name || "Cliente RSA Digital");
+          const name = String(item.name || (owner.isManager ? "Cliente" : "Cliente RSA Digital"));
           const avatar = el("span", "proposal-review-avatar", name.trim().charAt(0).toUpperCase());
           let hash = 0;
           for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
@@ -253,12 +280,12 @@
           video.append(source);
           card.append(video);
           const printCard = el("div", "proposal-print-video");
-          printCard.append(el("strong", "", "Depoimento em vídeo de " + (item.name || "cliente RSA Digital")));
+          printCard.append(el("strong", "", "Depoimento em vídeo de " + (item.name || (owner.isManager ? "cliente" : "cliente RSA Digital"))));
           const printLink = el("a", "", "Assistir na proposta online");
           printLink.href = window.location.href.split("#")[0] + "#depoimentos";
           printCard.append(document.createElement("br"), printLink);
           card.append(printCard);
-          card.append(el("h3", "", item.name || "Cliente RSA Digital"));
+          card.append(el("h3", "", item.name || (owner.isManager ? "Cliente" : "Cliente RSA Digital")));
           if (item.caption) paragraphs(card, item.caption);
           cards.append(card);
         });
@@ -437,7 +464,8 @@
       choiceBox.append(choices);
       const digits = String(content.whatsapp || "").replace(/\D/g, "");
       if (digits) {
-        const message = "Olá, Rafael! Recebi a proposta da RSA Digital para o " +
+        const message = (owner.firstName ? "Olá, " + owner.firstName + "! " : "Olá! ") +
+          "Recebi a proposta da " + owner.greetingBrand + " para o " +
           (content.companyName || "minha empresa") + ". Quero o plano " + selectedPlan.name +
           (selectedPlan.price ? " (" + selectedPlan.price + ")" : "") +
           ". A forma de pagamento que prefiro é: " + selectedPayment +
@@ -447,7 +475,10 @@
         cta.href = selectedPayment
           ? "https://wa.me/" + digits + "?text=" + encodeURIComponent(message)
           : "#pagamento";
-        if (selectedPayment) { cta.target = "_blank"; cta.rel = "noopener";
+        if (selectedPayment) { cta.target = "_blank"; cta.rel = "noopener"; }
+        // Popup de maquininha é do Rafael; na proposta do gestor o botão
+        // abre o WhatsApp direto.
+        if (selectedPayment && !owner.isManager) {
           cta.addEventListener("click", (event) => {
             event.preventDefault();
             const overlay = el("div", "proposal-modal-overlay");
@@ -509,7 +540,7 @@
       doc.append(plans);
     }
 
-    {
+    if (!owner.isManager) {
       const others = section("Outras oportunidades");
       others.append(el("p", "", "Além do trabalho no Google, também indico maquininhas de cartão para a empresa vender com taxas melhores. Toque para conhecer cada uma:"));
       const grid = el("div", "proposal-products");
@@ -567,17 +598,17 @@
     }
 
     const signature = el("div", "proposal-signature");
+    if (owner.person) signature.append(el("strong", "", owner.person));
     signature.append(
-      el("strong", "", "Rafael Assis"),
-      document.createTextNode("RSA Digital Consultoria" +
+      document.createTextNode(owner.brand +
         (content.validUntil ? " · proposta válida até " + formatDate(content.validUntil) : ""))
     );
     doc.append(signature);
     doc.append(el("footer", "proposal-footer",
-      "Proposta preparada pela RSA Digital Consultoria para " + (content.companyName || "a sua empresa") + "."));
+      "Proposta preparada pela " + owner.brand + " para " + (content.companyName || "a sua empresa") + "."));
     box.append(doc);
 
-    const floating = whatsappButton(content, "Conversar no WhatsApp");
+    const floating = whatsappButton(content, "Conversar no WhatsApp", owner);
     if (floating) {
       floating.classList.add("floating-whatsapp");
       document.body.append(floating);
@@ -588,7 +619,8 @@
   window.addEventListener("error", (event) => {
     const box = document.getElementById("proposal");
     if (box && box.textContent.includes("Carregando proposta")) {
-      box.innerHTML = '<div class="state error"><h1>Proposta indisponível</h1><p>Não foi possível montar esta proposta. Recarregue a página ou peça um novo link à RSA Digital.</p></div>';
+      setToolbarBrand("Proposta comercial");
+      box.innerHTML = '<div class="state error"><h1>Proposta indisponível</h1><p>Não foi possível montar esta proposta. Recarregue a página ou peça um novo link a quem enviou a proposta.</p></div>';
     }
   });
 
@@ -602,10 +634,11 @@
     pdfButton.addEventListener("click", () => window.print());
     if (!token && !code) {
       box.innerHTML = "";
+      setToolbarBrand("Proposta comercial");
       const state = el("div", "state error");
       state.append(
         el("h1", "", "Link incompleto"),
-        el("p", "", "Este endereço não traz a chave da proposta. Peça um novo link à RSA Digital.")
+        el("p", "", "Este endereço não traz a chave da proposta. Peça um novo link a quem enviou a proposta.")
       );
       box.append(state);
       return;
@@ -619,7 +652,7 @@
           });
           break;
         } catch (error) {
-          if (attempt === 2) throw new Error("A proposta demorou para carregar. Recarregue a página ou peça um novo link à RSA Digital.");
+          if (attempt === 2) throw new Error("A proposta demorou para carregar. Recarregue a página ou peça um novo link a quem enviou a proposta.");
         }
       }
       const data = await response.json().catch(() => ({}));
@@ -631,11 +664,12 @@
       }
     } catch (error) {
       box.innerHTML = "";
+      setToolbarBrand("Proposta comercial");
+      document.title = "Proposta indisponível";
       const state = el("div", "state error");
       state.append(
         el("h1", "", "Proposta indisponível"),
-        el("p", "", error.message),
-        el("p", "", "Se o link venceu ou foi revogado, peça um novo à RSA Digital.")
+        el("p", "", error.message)
       );
       box.append(state);
     }

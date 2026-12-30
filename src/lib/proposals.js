@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import {
+  hasValidSession,
   listGoogleReviews,
   listLocationsAcrossAccounts,
   signState,
@@ -12,6 +13,108 @@ const TEMPLATES_PATH = "modelos/padrao.json";
 const PROPOSAL_STATUSES = new Set(["draft", "sent", "viewed", "accepted", "archived"]);
 const IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp"]);
 const VIDEO_EXTENSIONS = new Set(["mp4", "mov", "webm"]);
+
+// --- Dono da proposta -------------------------------------------------------
+// ownerId ausente/null = Rafael (propostas antigas e MCP da chave principal).
+// Gestor logado: ownerId = manager.id. O login isolado vive em ./auth.js
+// (getActor(req) -> { type: "owner" } | { type: "manager", manager } | null);
+// o import é dinâmico para as propostas do Rafael seguirem no ar pela sessão
+// legada mesmo se o auth.js ainda não tiver sido publicado junto.
+const SUSPENDED_STATUSES = new Set([
+  "suspended", "suspenso", "disabled", "inactive", "inativo",
+  "blocked", "bloqueado", "revoked", "deleted"
+]);
+
+function cleanOwnerId(value) {
+  if (typeof value !== "string") return null;
+  const id = value.trim().slice(0, 120);
+  if (!id || /[\/\u0000-\u001f\u007f]/.test(id) || id === "." || id === "..") return null;
+  return id;
+}
+
+function isSuspendedManager(manager) {
+  return SUSPENDED_STATUSES.has(String(manager?.status || "").trim().toLowerCase());
+}
+
+function normalizeActor(actor) {
+  if (!actor || typeof actor !== "object") return null;
+  if (actor.type === "owner") return { type: "owner" };
+  if (actor.type !== "manager") return null;
+  const manager = actor.manager && typeof actor.manager === "object" ? actor.manager : {};
+  const id = cleanOwnerId(typeof manager.id === "string" ? manager.id : String(manager.id ?? ""));
+  if (!id || isSuspendedManager(manager)) return null;
+  return {
+    type: "manager",
+    manager: {
+      id,
+      name: cleanProposalText(manager.name, 160),
+      company: cleanProposalText(manager.company, 180),
+      email: cleanProposalText(manager.email, 200),
+      status: cleanProposalText(manager.status, 40)
+    }
+  };
+}
+
+// Sem actor (undefined) = chamada interna antiga (MCP da chave principal),
+// que continua enxergando só as propostas do Rafael. Actor null/inválido ou
+// gestor suspenso é recusado: nunca cai para "dono" por engano.
+function requireActor(actor) {
+  if (actor === undefined) return { type: "owner" };
+  const normalized = normalizeActor(actor);
+  if (!normalized) throw httpError(401, "Entre na Central para acessar as propostas.");
+  return normalized;
+}
+
+function actorOwnerId(actor) {
+  return actor?.type === "manager" ? actor.manager.id : null;
+}
+
+export async function resolveActor(req, { adminKey = false } = {}) {
+  if (adminKey) return { type: "owner" };
+  try {
+    const auth = await import("./auth.js");
+    if (typeof auth.getActor === "function") {
+      const actor = normalizeActor(await auth.getActor(req));
+      if (actor) return actor;
+    }
+  } catch { /* auth.js ainda não publicado: usa a sessão legada abaixo */ }
+  return hasValidSession(req) ? { type: "owner" } : null;
+}
+
+// Busca o gestor dono de uma proposta pública para saber se ele foi suspenso
+// e qual nome/empresa mostrar. Retorna undefined quando não dá para verificar
+// (auth.js sem consulta de gestor): nesse caso o link do gestor fica
+// indisponível (fail-closed) e o do Rafael não é afetado. O auth.js deve
+// exportar getManagerById(id) -> manager | null.
+async function lookupManager(ownerId) {
+  let auth;
+  try {
+    auth = await import("./auth.js");
+  } catch {
+    return undefined;
+  }
+  for (const name of ["getManagerById", "getManager", "findManagerById", "findManager"]) {
+    if (typeof auth[name] === "function") {
+      try {
+        const found = await auth[name](ownerId);
+        return (found?.manager && typeof found.manager === "object" ? found.manager : found) || null;
+      } catch {
+        return undefined;
+      }
+    }
+  }
+  for (const name of ["listManagers", "getManagers"]) {
+    if (typeof auth[name] === "function") {
+      try {
+        const list = await auth[name]();
+        return (Array.isArray(list) ? list : []).find(item => String(item?.id) === String(ownerId)) || null;
+      } catch {
+        return undefined;
+      }
+    }
+  }
+  return undefined;
+}
 
 function supabaseBase() {
   return String(process.env.SUPABASE_URL || "").replace(/\/$/, "");
@@ -291,8 +394,35 @@ export function defaultTemplates() {
   };
 }
 
-export function sanitizeTemplates(input = {}) {
+// Modelo inicial do gestor: nenhum dado do Rafael (WhatsApp, apresentação,
+// depoimentos ou vídeos dele) nasce na conta de outro dono.
+export function neutralTemplates(manager = {}) {
   const defaults = defaultTemplates();
+  const name = cleanProposalText(manager.name, 160);
+  const company = cleanProposalText(manager.company, 180);
+  return {
+    ...defaults,
+    whatsapp: "",
+    aboutTitle: name ? "Prazer, eu sou " + name : "Um pouco sobre mim",
+    aboutText: "Trabalho com presença digital para empresas locais" +
+      (company ? " na " + company : "") +
+      ", ajudando cada negócio a ser encontrado e escolhido no Google.\n\n" +
+      "Nesta proposta eu mostro o que vi no perfil da sua empresa e o caminho que recomendo para transformar buscas em contatos, orçamentos e vendas.",
+    testimonials: [],
+    testimonialSummary: { rating: 0, total: 0 },
+    videoLibrary: []
+  };
+}
+
+function defaultsForActor(actor) {
+  return actor?.type === "manager" ? neutralTemplates(actor.manager) : defaultTemplates();
+}
+
+function defaultsForOwnerId(ownerId) {
+  return ownerId ? neutralTemplates() : defaultTemplates();
+}
+
+export function sanitizeTemplates(input = {}, defaults = defaultTemplates()) {
   const source = input && typeof input === "object" ? input : {};
   return {
     linkDays: cleanInteger(source.linkDays, 1, 365, defaults.linkDays),
@@ -354,9 +484,9 @@ function sanitizeAnalysisReport(input) {
   };
 }
 
-export function sanitizeProposalContent(input = {}) {
+export function sanitizeProposalContent(input = {}, defaults = defaultTemplates()) {
   const source = input && typeof input === "object" ? input : {};
-  const { videoLibrary, ...templates } = sanitizeTemplates(source);
+  const { videoLibrary, ...templates } = sanitizeTemplates(source, defaults);
   return {
     companyName: cleanProposalText(source.companyName, 180),
     segment: cleanProposalText(source.segment, 160),
@@ -376,8 +506,10 @@ function cleanRecord(record) {
   if (!record || typeof record !== "object") return null;
   const id = cleanProposalText(record.id, 80);
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const ownerId = cleanOwnerId(record.ownerId);
   return {
     id,
+    ownerId,
     status: PROPOSAL_STATUSES.has(record.status) ? record.status : "draft",
     views: cleanInteger(record.views, 0, 1000000000, 0),
     lastViewedAt: cleanProposalText(record.lastViewedAt, 40) || null,
@@ -386,7 +518,7 @@ function cleanRecord(record) {
     linkVersion: cleanInteger(record.linkVersion, 1, 1000000, 1),
     shortCode: /^[A-Za-z0-9]{8}$/.test(record.shortCode || "") ? record.shortCode : "",
     linkExpiresAt: cleanProposalText(record.linkExpiresAt, 40) || null,
-    content: sanitizeProposalContent(record.content || {})
+    content: sanitizeProposalContent(record.content || {}, defaultsForOwnerId(ownerId))
   };
 }
 
@@ -395,18 +527,28 @@ function proposalPath(id) {
   return "propostas/" + id + ".json";
 }
 
-export async function getProposalTemplates() {
-  const stored = await readJson(TEMPLATES_PATH);
-  return sanitizeTemplates(stored || defaultTemplates());
+function templatesPath(actor) {
+  // O modelo atual (modelos/padrao.json) continua sendo o do Rafael.
+  return actor.type === "manager"
+    ? "modelos/" + encodeURIComponent(actor.manager.id) + ".json"
+    : TEMPLATES_PATH;
 }
 
-export async function saveProposalTemplates(input) {
-  const templates = sanitizeTemplates(input);
-  await writeJson(TEMPLATES_PATH, templates);
+export async function getProposalTemplates(actor) {
+  const current = requireActor(actor);
+  const defaults = defaultsForActor(current);
+  const stored = await readJson(templatesPath(current));
+  return sanitizeTemplates(stored || defaults, defaults);
+}
+
+export async function saveProposalTemplates(input, actor) {
+  const current = requireActor(actor);
+  const templates = sanitizeTemplates(input, defaultsForActor(current));
+  await writeJson(templatesPath(current), templates);
   return templates;
 }
 
-export async function listProposals() {
+async function listAllProposals() {
   const entries = await storageRequest("object/list/" + DATA_BUCKET, {
     method: "POST",
     body: JSON.stringify({
@@ -425,25 +567,35 @@ export async function listProposals() {
     .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
 }
 
-export async function getProposal(id) {
+export async function listProposals(actor) {
+  const ownerId = actorOwnerId(requireActor(actor));
+  return (await listAllProposals()).filter(record => record.ownerId === ownerId);
+}
+
+export async function getProposal(id, actor) {
+  const ownerId = actorOwnerId(requireActor(actor));
   const record = cleanRecord(await readJson(proposalPath(id)));
-  if (!record) throw httpError(404, "Proposta não encontrada.");
+  // Id de outro dono responde igual a id inexistente, sem revelar que existe.
+  if (!record || record.ownerId !== ownerId) throw httpError(404, "Proposta não encontrada.");
   return record;
 }
 
-export async function saveProposal(body = {}) {
-  const content = sanitizeProposalContent(body.content || {});
+export async function saveProposal(body = {}, actor) {
+  const current = requireActor(actor);
+  const content = sanitizeProposalContent(body.content || {}, defaultsForActor(current));
   if (!content.companyName) throw httpError(400, "Informe o nome da empresa da proposta.");
   const now = new Date().toISOString();
   let record;
   if (body.id) {
-    record = await getProposal(body.id);
+    record = await getProposal(body.id, current);
     record.content = content;
     record.updatedAt = now;
     if (PROPOSAL_STATUSES.has(body.status)) record.status = body.status;
   } else {
     record = {
       id: randomUUID(),
+      // O dono vem sempre da sessão, nunca do corpo da requisição.
+      ownerId: actorOwnerId(current),
       status: PROPOSAL_STATUSES.has(body.status) ? body.status : "draft",
       views: 0,
       lastViewedAt: null,
@@ -459,8 +611,8 @@ export async function saveProposal(body = {}) {
   return record;
 }
 
-export async function duplicateProposal(id) {
-  const original = await getProposal(id);
+export async function duplicateProposal(id, actor) {
+  const original = await getProposal(id, requireActor(actor));
   const now = new Date().toISOString();
   const copy = {
     ...original,
@@ -482,19 +634,26 @@ export async function duplicateProposal(id) {
   return copy;
 }
 
-export async function deleteProposal(id) {
-  await getProposal(id);
+export async function deleteProposal(id, actor) {
+  const record = await getProposal(id, requireActor(actor));
   await deleteJson(proposalPath(id));
+  if (record.shortCode) {
+    await deleteJson("propostas-codigos/" + record.shortCode + ".json").catch(() => {});
+  }
   return { deleted: true, id };
 }
 
-export async function revokeProposalLink(id) {
-  const record = await getProposal(id);
+export async function revokeProposalLink(id, actor) {
+  const record = await getProposal(id, requireActor(actor));
+  const oldCode = record.shortCode;
   record.linkVersion += 1;
   record.shortCode = "";
   record.linkExpiresAt = null;
   record.updatedAt = new Date().toISOString();
   await writeJson(proposalPath(record.id), record);
+  if (oldCode) {
+    await deleteJson("propostas-codigos/" + oldCode + ".json").catch(() => {});
+  }
   return record;
 }
 
@@ -504,16 +663,22 @@ function generateShortCode() {
   return Array.from(bytes, byte => alphabet[byte % alphabet.length]).join("");
 }
 
-export async function createProposalLink(record) {
+export async function createProposalLink(record, actor) {
+  const current = requireActor(actor);
+  if (!record || cleanOwnerId(record.ownerId) !== actorOwnerId(current)) {
+    throw httpError(404, "Proposta não encontrada.");
+  }
   const days = cleanInteger(record.content?.linkDays, 1, 365, 30);
   const exp = Date.now() + days * 24 * 60 * 60 * 1000;
   if (!record.shortCode) {
-    const existing = new Set((await listProposals()).map(item => item.shortCode).filter(Boolean));
+    // Código curto é global: a unicidade vale entre todos os donos.
+    const existing = new Set((await listAllProposals()).map(item => item.shortCode).filter(Boolean));
     do { record.shortCode = generateShortCode(); } while (existing.has(record.shortCode));
   }
   record.linkExpiresAt = new Date(exp).toISOString();
   record.updatedAt = new Date().toISOString();
   await writeJson(proposalPath(record.id), record);
+  await writeJson("propostas-codigos/" + record.shortCode + ".json", { id: record.id }).catch(() => {});
   return {
     sharePath: "/p/" + record.shortCode,
     shortCode: record.shortCode,
@@ -522,7 +687,32 @@ export async function createProposalLink(record) {
   };
 }
 
-async function publicProposalResult(record, exp, countView) {
+async function loadProposalRecord(id) {
+  return cleanRecord(await readJson(proposalPath(id)));
+}
+
+// Dono gestor suspenso (ou impossível de verificar) = proposta indisponível
+// com mensagem neutra, sem citar suspensão, gestor ou RSA Digital.
+async function publicProposalOwner(record) {
+  if (!record.ownerId) return null;
+  const manager = await lookupManager(record.ownerId);
+  if (!manager || isSuspendedManager(manager)) {
+    throw httpError(401, "Esta proposta não está disponível no momento.");
+  }
+  return {
+    name: cleanProposalText(manager.name, 160),
+    company: cleanProposalText(manager.company, 180)
+  };
+}
+
+function shouldCountView(record, { countView = true, actor } = {}) {
+  if (actor === undefined) return countView;
+  const viewer = normalizeActor(actor);
+  // Prévia do próprio dono não conta como visualização do cliente.
+  return !(viewer && actorOwnerId(viewer) === record.ownerId);
+}
+
+async function publicProposalResult(record, exp, countView, owner) {
   if (countView) {
     record.views += 1;
     record.lastViewedAt = new Date().toISOString();
@@ -535,35 +725,39 @@ async function publicProposalResult(record, exp, countView) {
       status: record.status,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
+      // null = proposta do Rafael/RSA; gestor traz nome/empresa para a página
+      // pública usar a marca dele (sem e-mail nem ownerId).
+      owner: owner || null,
       content: record.content
     },
     shareExpiresAt: exp ? new Date(exp).toISOString() : null
   };
 }
 
-export async function getPublicProposalByCode(code, { countView = true } = {}) {
+export async function getPublicProposalByCode(code, options = {}) {
   const cleanCode = cleanProposalText(code, 16);
   if (!/^[A-Za-z0-9]{8}$/.test(cleanCode)) {
     throw httpError(401, "Este link de proposta é inválido ou expirou.");
   }
   let record = null;
   const indexed = await readJson("propostas-codigos/" + cleanCode + ".json").catch(() => null);
-  if (indexed?.id) record = await getProposal(indexed.id).catch(() => null);
+  if (indexed?.id) record = await loadProposalRecord(indexed.id).catch(() => null);
   if (!record || record.shortCode !== cleanCode) {
-    record = (await listProposals()).find(item => item.shortCode === cleanCode);
+    record = (await listAllProposals()).find(item => item.shortCode === cleanCode);
     if (record) writeJson("propostas-codigos/" + cleanCode + ".json", { id: record.id }).catch(() => {});
   }
   if (!record) {
-    throw httpError(401, "Este link de proposta é inválido ou foi revogado. Peça um novo link à RSA Digital.");
+    throw httpError(401, "Este link de proposta é inválido ou foi revogado. Peça um novo link a quem enviou a proposta.");
   }
+  const owner = await publicProposalOwner(record);
   const exp = record.linkExpiresAt ? Date.parse(record.linkExpiresAt) : NaN;
   if (!Number.isFinite(exp) || exp <= Date.now()) {
-    throw httpError(401, "Este link de proposta expirou. Peça um novo link à RSA Digital.");
+    throw httpError(401, "Este link de proposta expirou. Peça um novo link a quem enviou a proposta.");
   }
-  return publicProposalResult(record, exp, countView);
+  return publicProposalResult(record, exp, shouldCountView(record, options), owner);
 }
 
-export async function getPublicProposal(token, { countView = true } = {}) {
+export async function getPublicProposal(token, options = {}) {
   let payload;
   try {
     payload = verifyState(token);
@@ -573,14 +767,18 @@ export async function getPublicProposal(token, { countView = true } = {}) {
   if (payload.scope !== "proposal" || !payload.proposalId) {
     throw httpError(401, "Este link de proposta é inválido ou expirou.");
   }
-  const record = await getProposal(payload.proposalId).catch(error => {
-    if (error.status === 404) throw httpError(401, "Este link de proposta é inválido ou foi revogado.");
+  const record = await loadProposalRecord(payload.proposalId).catch(error => {
+    if (error.status === 400) throw httpError(401, "Este link de proposta é inválido ou foi revogado.");
     throw error;
   });
-  if (Number(payload.linkVersion) !== record.linkVersion) {
-    throw httpError(401, "Este link de proposta foi revogado. Peça um novo link à RSA Digital.");
+  if (!record) {
+    throw httpError(401, "Este link de proposta é inválido ou foi revogado.");
   }
-  return publicProposalResult(record, payload.exp, countView);
+  const owner = await publicProposalOwner(record);
+  if (Number(payload.linkVersion) !== record.linkVersion) {
+    throw httpError(401, "Este link de proposta foi revogado. Peça um novo link a quem enviou a proposta.");
+  }
+  return publicProposalResult(record, payload.exp, shouldCountView(record, options), owner);
 }
 
 function slugify(value, fallback) {
@@ -591,7 +789,8 @@ function slugify(value, fallback) {
   return slug || fallback;
 }
 
-export async function signProposalUpload(body = {}) {
+export async function signProposalUpload(body = {}, actor) {
+  const current = requireActor(actor);
   const kind = ["cover", "competitor", "about", "video"].includes(body.kind) ? body.kind : "";
   const extension = cleanProposalText(body.extension, 10).toLowerCase().replace(/[^a-z0-9]/g, "");
   if (!kind || !extension) throw httpError(400, "Tipo de arquivo inválido.");
@@ -601,7 +800,15 @@ export async function signProposalUpload(body = {}) {
   if (kind !== "video" && !IMAGE_EXTENSIONS.has(extension)) {
     throw httpError(400, "Envie uma imagem JPG, PNG ou WebP.");
   }
-  const owner = /^[0-9a-f-]{36}$/i.test(body.proposalId || "") ? body.proposalId : "biblioteca";
+  let owner;
+  if (/^[0-9a-f-]{36}$/i.test(body.proposalId || "")) {
+    // Recusa genérica se a proposta for de outro dono ou não existir.
+    owner = (await getProposal(body.proposalId, current)).id;
+  } else {
+    owner = current.type === "manager"
+      ? "biblioteca-" + encodeURIComponent(current.manager.id)
+      : "biblioteca";
+  }
   const fileName = slugify(body.fileName, kind) + "-" + Date.now() + "-" + randomUUID().slice(0, 8) + "." + extension;
   const path = "propostas/" + owner + "/" + kind + "/" + fileName;
   await ensureProposalBuckets();
@@ -625,7 +832,10 @@ export function cleanGoogleReviewText(value) {
 
 const STAR_VALUES = { ONE: 1, TWO: 2, THREE: 3, FOUR: 4, FIVE: 5 };
 
-export async function getRsaGoogleTestimonials() {
+export async function getRsaGoogleTestimonials(actor) {
+  if (requireActor(actor).type !== "owner") {
+    throw httpError(403, "Este recurso não está disponível para a sua conta.");
+  }
   const { locations } = await listLocationsAcrossAccounts();
   const normalize = value => String(value || "")
     .normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();

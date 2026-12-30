@@ -1,4 +1,5 @@
 import { getGoogleAccessToken, safeEqual, hasValidSession, buildGoogleLocalPost } from "../lib/google.js";
+import { getActor, actorLocationRefusal } from "../lib/auth.js";
 import { resolveGoogleLocationName } from "../lib/resolve-google-location.js";
 
 const ACTIONS = new Set(["BOOK","ORDER","SHOP","LEARN_MORE","SIGN_UP","CALL"]);
@@ -30,7 +31,9 @@ export default async function handler(req, res) {
   const { locationName, sourceUrl, summary, callToAction, scheduledTime, topicType, eventTitle, eventStartDate, eventEndDate, offerCouponCode, offerRedeemOnlineUrl, offerTermsConditions } = req.body || {};
   const text = typeof summary === "string" ? summary.trim() : "";
 
-  if (accountKey && !hasValidSession(req) && (!process.env.GOOGLE_CONNECT_SECRET || !safeEqual(req.body?.key, process.env.GOOGLE_CONNECT_SECRET))) return res.status(401).json({ message: "Chave administrativa inválida para esta conta Google." });
+  const actor = await getActor(req);
+  if (accountKey && !actor && !hasValidSession(req) && (!process.env.GOOGLE_CONNECT_SECRET || !safeEqual(req.body?.key, process.env.GOOGLE_CONNECT_SECRET))) return res.status(401).json({ message: "Chave administrativa inválida para esta conta Google." });
+  if (accountKey && actor) { const refusal = actorLocationRefusal(actor, { accountKey, locationName: req.body?.locationName }); if (refusal) return res.status(403).json({ message: refusal }); }
   if (!accountKey && !bearerToken) return res.status(401).json({ message: "Conecte sua conta Google novamente." });
   if (!/^accounts\/[^/]+\/locations\/[^/]+$/.test(locationName || "") && !/^locations\/[^/]+$/.test(locationName || "")) return res.status(400).json({ message: "Ficha Google inválida." });
   if (!validPublicImageUrl(sourceUrl || "")) return res.status(400).json({ message: "Informe um link público HTTPS válido para a imagem." });

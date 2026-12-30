@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { createManagerKey } from "../../lib/managerKeys.js";
+import { createManagerKey, setManagerKeysActive } from "../../lib/managerKeys.js";
+import { randomBytes } from "node:crypto";
+import { getActor, accountBelongsToActor, actorLocationRefusal } from "../../lib/auth.js";
+import { getManagers, saveManagers, publicManager, hashToken, activateLocation, deactivateLocation, managerQuota, monthKey, logActivity, getActivities, locationIdOf } from "../../lib/managers.js";
 import {
   listGoogleOAuthAccounts,
   getGoogleAccessToken,
   listGoogleLocations,
   safeEqual,
-  hasValidSession,
   signState,
   verifyState
 } from "../../lib/google.js";
@@ -27,6 +29,7 @@ import {
   getPublicProposalByCode,
   getRsaGoogleTestimonials,
   listProposals,
+  resolveActor,
   revokeProposalLink,
   saveProposal,
   saveProposalTemplates,
@@ -370,10 +373,14 @@ export default async function handler(req, res) {
     "proposal-delete", "proposal-link", "proposal-revoke",
     "proposal-templates-get", "proposal-templates-save",
     "proposal-upload-sign", "proposal-google-testimonials", "claim-search",
-    "accounts", "categories", "create-location", "invite-link", "create-manager-key"
+    "accounts", "categories", "create-location", "invite-link", "create-manager-key",
+    "managers-list", "manager-create", "manager-update", "manager-status", "manager-extra-slot",
+    "manager-activities", "manager-link-account", "manager-me", "manager-activate", "manager-deactivate",
+    "manager-available", "manager-buy-extra", "manager-new-key"
   ]);
   const publicActions = new Set(["performance-report-public", "proposal-public"]);
-  if (!publicActions.has(body.action) && !hasAdminKey && !(sessionActions.has(body.action) && hasValidSession(req))) {
+  const actor = hasAdminKey ? { type: "owner" } : await getActor(req);
+  if (!publicActions.has(body.action) && !hasAdminKey && !(sessionActions.has(body.action) && (hasValidSession(req) || actor))) {
     const message = String(body.action || "").startsWith("proposal-")
       ? "Entre na Central para acessar as propostas."
       : sessionActions.has(body.action)
@@ -383,9 +390,18 @@ export default async function handler(req, res) {
   }
   try {
     let result;
+    if (actor?.type === "manager") {
+      if (["create-location", "invite-link", "create-manager-key"].includes(body.action)) {
+        return res.status(403).json({ message: "Sem acesso." });
+      }
+      if (body.accountKey || body.locationId || body.locationName) {
+        const refusal = actorLocationRefusal(actor, { accountKey: body.accountKey, locationName: body.locationName || body.locationId });
+        if (refusal) return res.status(403).json({ message: refusal });
+      }
+    }
     switch (body.action) {
       case "accounts":
-        result = { status: 200, data: { accounts: await listAccounts() } };
+        result = { status: 200, data: { accounts: (await listAccounts()).filter((a) => accountBelongsToActor(actor, a)) } };
         break;
       case "audit":
         result = await auditLocation(body);
@@ -403,46 +419,55 @@ export default async function handler(req, res) {
         result = await publicPerformanceReport(body);
         break;
       case "proposal-list":
-        result = { status: 200, data: { proposals: await listProposals() } };
+        result = { status: 200, data: { proposals: await listProposals(actor) } };
         break;
       case "proposal-get":
-        result = { status: 200, data: { proposal: await getProposal(body.id) } };
+        result = { status: 200, data: { proposal: await getProposal(body.id, actor) } };
         break;
       case "proposal-save":
-        result = { status: 200, data: { proposal: await saveProposal(body) } };
+        result = { status: 200, data: { proposal: await saveProposal(body, actor) } };
         break;
       case "proposal-duplicate":
-        result = { status: 200, data: { proposal: await duplicateProposal(body.id) } };
+        result = { status: 200, data: { proposal: await duplicateProposal(body.id, actor) } };
         break;
       case "proposal-delete":
-        result = { status: 200, data: await deleteProposal(body.id) };
+        result = { status: 200, data: await deleteProposal(body.id, actor) };
         break;
       case "proposal-link": {
-        const proposal = await getProposal(body.id);
-        result = { status: 200, data: await createProposalLink(proposal) };
+        const proposal = await getProposal(body.id, actor);
+        result = { status: 200, data: await createProposalLink(proposal, actor) };
         break;
       }
       case "proposal-revoke":
-        result = { status: 200, data: { proposal: await revokeProposalLink(body.id) } };
+        result = { status: 200, data: { proposal: await revokeProposalLink(body.id, actor) } };
         break;
       case "proposal-templates-get":
-        result = { status: 200, data: { templates: await getProposalTemplates() } };
+        result = {
+          status: 200,
+          data: {
+            templates: await getProposalTemplates(actor),
+            // O editor usa isto só para esconder o que é exclusivo do Rafael.
+            actor: actor.type === "manager"
+              ? { type: "manager", name: actor.manager.name, company: actor.manager.company }
+              : { type: "owner" }
+          }
+        };
         break;
       case "proposal-templates-save":
-        result = { status: 200, data: { templates: await saveProposalTemplates(body.templates || {}) } };
+        result = { status: 200, data: { templates: await saveProposalTemplates(body.templates || {}, actor) } };
         break;
       case "proposal-upload-sign":
-        result = { status: 200, data: await signProposalUpload(body) };
+        result = { status: 200, data: await signProposalUpload(body, actor) };
         break;
       case "proposal-google-testimonials":
-        result = { status: 200, data: await getRsaGoogleTestimonials() };
+        result = { status: 200, data: await getRsaGoogleTestimonials(actor) };
         break;
       case "proposal-public":
         result = {
           status: 200,
           data: body.code
-            ? await getPublicProposalByCode(body.code, { countView: !hasValidSession(req) })
-            : await getPublicProposal(body.token, { countView: !hasValidSession(req) })
+            ? await getPublicProposalByCode(body.code, { actor })
+            : await getPublicProposal(body.token, { actor })
         };
         break;
       case "categories":
@@ -469,6 +494,164 @@ export default async function handler(req, res) {
       case "create-location":
         result = await createLocation(body);
         break;
+
+      case "managers-list": {
+        if (actor?.type !== "owner" && !hasAdminKey) { result = { status: 403, data: { message: "Sem acesso." } }; break; }
+        result = { status: 200, data: { managers: (await getManagers()).map(publicManager) } };
+        break;
+      }
+      case "manager-create": {
+        if (actor?.type !== "owner" && !hasAdminKey) { result = { status: 403, data: { message: "Sem acesso." } }; break; }
+        const managers = await getManagers();
+        const email = clean(body.email, 160).toLowerCase();
+        if (!email || managers.some((m) => String(m.email).toLowerCase() === email)) { result = { status: 400, data: { message: "E-mail inválido ou já cadastrado." } }; break; }
+        const inviteToken = randomBytes(32).toString("base64url");
+        const manager = {
+          id: randomBytes(9).toString("hex"), name: clean(body.name, 120), company: clean(body.company, 120),
+          email, status: "pending", maxLocations: Math.min(Math.max(Number(body.maxLocations) || 10, 1), 500),
+          extraSlots: [], accountKeys: [], accountLabels: [], activeLocationIds: [], monthUsage: {},
+          inviteHash: hashToken(inviteToken), inviteExp: Date.now() + 7 * 24 * 60 * 60 * 1000,
+          sessionVersion: 1, createdAt: new Date().toISOString()
+        };
+        managers.push(manager);
+        await saveManagers(managers);
+        await logActivity({ managerId: manager.id, action: "manager-created", origin: "central" });
+        result = { status: 200, data: { manager: publicManager(manager), inviteUrl: "https://sistema.rsadigitalconsultoria.com.br/?convite=" + inviteToken } };
+        break;
+      }
+      case "manager-update": {
+        if (actor?.type !== "owner" && !hasAdminKey) { result = { status: 403, data: { message: "Sem acesso." } }; break; }
+        const managers = await getManagers();
+        const manager = managers.find((m) => m.id === body.managerId);
+        if (!manager) { result = { status: 404, data: { message: "Gestor não encontrado." } }; break; }
+        if (body.maxLocations != null) manager.maxLocations = Math.min(Math.max(Number(body.maxLocations) || 1, 1), 500);
+        if (body.name != null) manager.name = clean(body.name, 120);
+        if (body.company != null) manager.company = clean(body.company, 120);
+        await saveManagers(managers);
+        result = { status: 200, data: { manager: publicManager(manager) } };
+        break;
+      }
+      case "manager-status": {
+        if (actor?.type !== "owner" && !hasAdminKey) { result = { status: 403, data: { message: "Sem acesso." } }; break; }
+        const managers = await getManagers();
+        const manager = managers.find((m) => m.id === body.managerId);
+        if (!manager) { result = { status: 404, data: { message: "Gestor não encontrado." } }; break; }
+        const status = ["active", "suspended", "closed"].includes(body.status) ? body.status : null;
+        if (!status) { result = { status: 400, data: { message: "Estado inválido." } }; break; }
+        manager.status = status;
+        manager.sessionVersion = (manager.sessionVersion || 1) + 1;
+        await saveManagers(managers);
+        await setManagerKeysActive(manager.id, status === "active");
+        await logActivity({ managerId: manager.id, action: "manager-" + status, origin: "central" });
+        result = { status: 200, data: { manager: publicManager(manager) } };
+        break;
+      }
+      case "manager-extra-slot": {
+        if (actor?.type !== "owner" && !hasAdminKey) { result = { status: 403, data: { message: "Sem acesso." } }; break; }
+        const managers = await getManagers();
+        const manager = managers.find((m) => m.id === body.managerId);
+        if (!manager) { result = { status: 404, data: { message: "Gestor não encontrado." } }; break; }
+        manager.extraSlots = manager.extraSlots || [];
+        manager.extraSlots.push({ id: randomBytes(6).toString("hex"), month: clean(body.month, 7) || monthKey(), qty: Math.min(Math.max(Number(body.qty) || 1, 1), 100), recurring: body.recurring === true, paid: body.paid !== false, note: clean(body.note, 200), createdAt: new Date().toISOString() });
+        await saveManagers(managers);
+        await logActivity({ managerId: manager.id, action: "extra-slot-added", origin: "central" });
+        result = { status: 200, data: { manager: publicManager(manager) } };
+        break;
+      }
+      case "manager-link-account": {
+        if (actor?.type !== "owner" && !hasAdminKey) { result = { status: 403, data: { message: "Sem acesso." } }; break; }
+        const managers = await getManagers();
+        const manager = managers.find((m) => m.id === body.managerId);
+        if (!manager) { result = { status: 404, data: { message: "Gestor não encontrado." } }; break; }
+        const accounts = await listGoogleOAuthAccounts();
+        const wanted = Array.isArray(body.accountKeys) ? body.accountKeys : [body.accountKey];
+        const found = accounts.filter((a) => wanted.includes(a.id) || wanted.includes(a.label));
+        if (!found.length) { result = { status: 400, data: { message: "Conta não encontrada." } }; break; }
+        manager.accountKeys = [...new Set([...(manager.accountKeys || []), ...found.map((a) => a.id)])];
+        manager.accountLabels = [...new Set([...(manager.accountLabels || []), ...found.map((a) => a.label)])];
+        await saveManagers(managers);
+        await logActivity({ managerId: manager.id, action: "account-linked", origin: "central" });
+        result = { status: 200, data: { manager: publicManager(manager) } };
+        break;
+      }
+      case "manager-activities": {
+        if (actor?.type !== "owner" && !hasAdminKey) { result = { status: 403, data: { message: "Sem acesso." } }; break; }
+        result = { status: 200, data: { activities: (await getActivities(body.managerId || null)).slice(-200).reverse() } };
+        break;
+      }
+      case "manager-me": {
+        if (actor?.type !== "manager") { result = { status: 403, data: { message: "Sem acesso." } }; break; }
+        result = { status: 200, data: { manager: publicManager(actor.manager) } };
+        break;
+      }
+      case "manager-available": {
+        if (actor?.type !== "manager") { result = { status: 403, data: { message: "Sem acesso." } }; break; }
+        const accounts = (await listGoogleOAuthAccounts()).filter((a) => accountBelongsToActor(actor, a));
+        const available = [];
+        for (const account of accounts) {
+          try {
+            const token = await getGoogleAccessToken(account.id);
+            const locations = await listGoogleLocations(token);
+            for (const location of locations) {
+              available.push({ locationId: locationIdOf(location.name), name: location.name, title: location.title, address: location.address || null, accountKey: account.id, accountLabel: account.label, active: (actor.manager.activeLocationIds || []).includes(locationIdOf(location.name)) });
+            }
+          } catch (error) {
+            available.push({ accountKey: account.id, accountLabel: account.label, error: "Conta precisa reconectar." });
+          }
+        }
+        result = { status: 200, data: { available, quota: managerQuota(actor.manager) } };
+        break;
+      }
+      case "manager-activate":
+      case "manager-deactivate": {
+        if (actor?.type !== "manager") { result = { status: 403, data: { message: "Sem acesso." } }; break; }
+        const managers = await getManagers();
+        const manager = managers.find((m) => m.id === actor.manager.id);
+        const locationId = locationIdOf(body.locationId || body.locationName || "");
+        if (!locationId) { result = { status: 400, data: { message: "Ficha inválida." } }; break; }
+        if (body.action === "manager-activate") {
+          // so ativa ficha que uma conta dele enxerga
+          const accounts = (await listGoogleOAuthAccounts()).filter((a) => accountBelongsToActor(actor, a));
+          let seen = false;
+          for (const account of accounts) {
+            try {
+              const token = await getGoogleAccessToken(account.id);
+              const locations = await listGoogleLocations(token);
+              if (locations.some((l) => locationIdOf(l.name) === locationId)) { seen = true; break; }
+            } catch {}
+          }
+          if (!seen) { result = { status: 404, data: { message: "Ficha não encontrada ou sem acesso." } }; break; }
+          const outcome = activateLocation(manager, locationId);
+          if (!outcome.ok) { result = { status: 409, data: { message: outcome.message, quota: managerQuota(manager) } }; break; }
+          await saveManagers(managers);
+          await logActivity({ managerId: manager.id, action: "location-activated", locationId, origin: "central" });
+        } else {
+          const outcome = deactivateLocation(manager, locationId);
+          await saveManagers(managers);
+          await logActivity({ managerId: manager.id, action: "location-deactivated", locationId, refunded: outcome.refunded, origin: "central" });
+        }
+        result = { status: 200, data: { manager: publicManager(manager) } };
+        break;
+      }
+      case "manager-buy-extra": {
+        if (actor?.type !== "manager") { result = { status: 403, data: { message: "Sem acesso." } }; break; }
+        const managers = await getManagers();
+        const manager = managers.find((m) => m.id === actor.manager.id);
+        const qty = Math.min(Math.max(Number(body.qty) || 1, 1), 20);
+        manager.extraSlots = manager.extraSlots || [];
+        manager.extraSlots.push({ id: randomBytes(6).toString("hex"), month: monthKey(), qty, recurring: false, paid: false, note: "Vaga adicional solicitada pelo gestor, aguardando cobrança.", createdAt: new Date().toISOString() });
+        await saveManagers(managers);
+        await logActivity({ managerId: manager.id, action: "extra-slot-bought", qty, origin: "central" });
+        result = { status: 200, data: { manager: publicManager(manager), message: "Vaga adicional liberada para este mês e registrada para cobrança." } };
+        break;
+      }
+      case "manager-new-key": {
+        if (actor?.type !== "manager") { result = { status: 403, data: { message: "Sem acesso." } }; break; }
+        const rawKey = await createManagerKey({ label: actor.manager.company || actor.manager.name || "Gestor", accountKeys: actor.manager.accountKeys || [], accountLabels: actor.manager.accountLabels || [], maxLocations: actor.manager.maxLocations, managerId: actor.manager.id });
+        await logActivity({ managerId: actor.manager.id, action: "mcp-key-created", origin: "central" });
+        result = { status: 200, data: { key: rawKey } };
+        break;
+      }
       default:
         return res.status(400).json({ message: "Ação administrativa inválida." });
     }

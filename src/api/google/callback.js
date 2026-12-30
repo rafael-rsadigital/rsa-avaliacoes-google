@@ -1,4 +1,5 @@
 import { verifyState, exchangeGoogleCode } from "../../lib/google.js";
+import { getManagers, saveManagers, logActivity } from "../../lib/managers.js";
 
 function escapeHtml(value) {
   return String(value || "").replace(/[&<>"']/g, (char) => ({
@@ -23,6 +24,16 @@ export default async function handler(req, res) {
       accountKey: state.accountKey || "primary",
       label
     });
+    if (state.managerId && state.accountKey) {
+      const managers = await getManagers();
+      const manager = managers.find((m) => m.id === state.managerId);
+      if (manager) {
+        manager.accountKeys = [...new Set([...(manager.accountKeys || []), state.accountKey])];
+        manager.accountLabels = [...new Set([...(manager.accountLabels || []), label])];
+        await saveManagers(managers);
+        await logActivity({ managerId: manager.id, action: "account-connected", origin: "central" });
+      }
+    }
     res.setHeader("Content-Type", "text/html; charset=utf-8");
     return res.status(200).send(page("Conta Google conectada", "A autorização de “" + label + "” foi concluída e o token foi armazenado criptografado.", true));
   } catch (error) {

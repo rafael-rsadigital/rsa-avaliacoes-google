@@ -61,6 +61,7 @@
     const state = {
       proposals: [],
       templates: null,
+      actor: null,
       current: null,
       dirty: false,
       googleTestimonials: null,
@@ -115,6 +116,7 @@
       ]);
       state.proposals = listData.proposals || [];
       state.templates = templateData.templates || {};
+      state.actor = templateData.actor || null;
     }
 
     async function copyText(text, successMessage) {
@@ -542,7 +544,10 @@
       editor.append(competitorsSection);
 
       // Depoimentos do Google
-      const testimonialsSection = section("Depoimentos da sua ficha no Google", "Carregue as avaliações da ficha Rafael - RSA Digital e marque quais entram nesta proposta.");
+      const isManager = state.actor?.type === "manager";
+      const testimonialsSection = section("Depoimentos da sua ficha no Google", isManager
+        ? "Marque quais depoimentos salvos no seu modelo entram nesta proposta."
+        : "Carregue as avaliações da ficha Rafael - RSA Digital e marque quais entram nesta proposta.");
       const testimonialSummary = el("p", "proposal-help");
       function drawTestimonialSummary() {
         const summary = content.testimonialSummary || {};
@@ -612,7 +617,8 @@
           loadTestimonials.textContent = "Carregar depoimentos do Google";
         }
       });
-      testimonialsSection.append(testimonialSummary, testimonialsBox, loadTestimonials);
+      testimonialsSection.append(testimonialSummary, testimonialsBox);
+      if (!isManager) testimonialsSection.append(loadTestimonials);
       editor.append(testimonialsSection);
 
       // Vídeos
@@ -674,7 +680,7 @@
           const url = await uploadFile(file, "video");
           const item = {
             id: "video-" + Date.now(),
-            name: videoName.value.trim() || "Cliente RSA Digital",
+            name: videoName.value.trim() || "Cliente",
             caption: videoCaption.value.trim(),
             url,
             posterUrl: ""
@@ -801,7 +807,7 @@
       const closingSection = section("Fechamento e WhatsApp", "O botão da proposta abre o WhatsApp com uma mensagem citando a empresa.");
       const closingGrid = el("div", "proposal-grid");
       closingGrid.append(
-        field("WhatsApp com DDI e DDD", content.whatsapp, value => { content.whatsapp = value.replace(/\D/g, ""); }, { placeholder: "5512988052097" }),
+        field("WhatsApp com DDI e DDD", content.whatsapp, value => { content.whatsapp = value.replace(/\D/g, ""); }, { placeholder: "5511999999999" }),
         field("Título do fechamento", content.closingTitle, value => { content.closingTitle = value; }),
         field("Texto do fechamento", content.closingText, value => { content.closingText = value; }, { textarea: true, wide: true })
       );

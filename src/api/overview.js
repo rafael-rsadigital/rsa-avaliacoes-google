@@ -1,6 +1,8 @@
 import { hasValidSession, listGoogleLocalPosts, listGoogleMedia, listGoogleReviews, listLocationsAcrossAccounts, safeEqual } from "../lib/google.js";
 import { getVoiceProfiles, saveVoiceProfile, getHiddenLocations, saveHiddenLocation } from "../lib/voice.js";
 import { listPhotos, listVideos } from "../lib/photos.js";
+import { getActor, accountBelongsToActor } from "../lib/auth.js";
+import { locationIdOf } from "../lib/managers.js";
 
 let overviewCache = { at: 0, value: null };
 const placeNameCache = new Map();
@@ -80,9 +82,12 @@ async function buildHealth(locations, cutoffTime = () => 0) {
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST") return res.status(405).json({ message: "Método não permitido." });
-  if (!hasValidSession(req) && (!process.env.GOOGLE_CONNECT_SECRET || !safeEqual(req.body?.key, process.env.GOOGLE_CONNECT_SECRET))) {
+  const actor = await getActor(req);
+  if (!actor && !hasValidSession(req) && (!process.env.GOOGLE_CONNECT_SECRET || !safeEqual(req.body?.key, process.env.GOOGLE_CONNECT_SECRET))) {
     return res.status(401).json({ message: "Entre na Central para ver a caixa de entrada." });
   }
+  const isManager = actor?.type === "manager";
+  const ownerId = isManager ? actor.manager.id : null;
   try {
     const forceRefresh = req.body?.refresh === true;
     const cutoffs = req.body?.cutoffs && typeof req.body.cutoffs === "object" ? req.body.cutoffs : {};
@@ -91,25 +96,25 @@ export default async function handler(req, res) {
       const time = value ? new Date(value).getTime() : 0;
       return time || 0;
     };
-    if (req.body?.action === "health" && !forceRefresh && !Object.keys(cutoffs).length && healthCache.value && Date.now() - healthCache.at < 10 * 60 * 1000) {
+    if (!isManager && req.body?.action === "health" && !forceRefresh && !Object.keys(cutoffs).length && healthCache.value && Date.now() - healthCache.at < 10 * 60 * 1000) {
       return res.status(200).json({ ...healthCache.value, cached: true });
     }
-    if (!req.body?.action && !forceRefresh && !Object.keys(cutoffs).length && overviewCache.value && Date.now() - overviewCache.at < 3 * 60 * 1000) {
+    if (!isManager && !req.body?.action && !forceRefresh && !Object.keys(cutoffs).length && overviewCache.value && Date.now() - overviewCache.at < 3 * 60 * 1000) {
       return res.status(200).json({ ...overviewCache.value, cached: true });
     }
     if (req.body?.action === "voice-profiles") {
-      return res.status(200).json({ profiles: await getVoiceProfiles() });
+      return res.status(200).json({ profiles: await getVoiceProfiles(ownerId) });
     }
     if (req.body?.action === "voice-profile-save") {
       const locationName = String(req.body?.locationName || "");
       if (!locationName) return res.status(400).json({ message: "Selecione uma empresa." });
-      const profiles = await saveVoiceProfile(locationName, req.body?.profile || {});
+      const profiles = await saveVoiceProfile(locationName, req.body?.profile || {}, ownerId);
       return res.status(200).json({ profiles });
     }
     if (req.body?.action === "hidden-save") {
       const locationName = String(req.body?.locationName || "");
       if (!locationName) return res.status(400).json({ message: "Selecione uma empresa." });
-      const hidden = await saveHiddenLocation(locationName, req.body?.hidden === true, req.body?.title);
+      const hidden = await saveHiddenLocation(locationName, req.body?.hidden === true, req.body?.title, ownerId);
       healthCache = { at: 0, value: null }; overviewCache = { at: 0, value: null };
       return res.status(200).json({ hidden });
     }
@@ -187,7 +192,12 @@ export default async function handler(req, res) {
       if (!text) return res.status(502).json({ message: "O Gemini não devolveu texto. Tente de novo." });
       return res.status(200).json({ reply: text });
     }
-    const { locations, perAccount } = await listLocationsAcrossAccounts(forceRefresh);
+    let { locations, perAccount } = await listLocationsAcrossAccounts(forceRefresh);
+    if (isManager) {
+      const active = new Set(actor.manager.activeLocationIds || []);
+      locations = locations.filter((l) => active.has(locationIdOf(l.name)) && accountBelongsToActor(actor, { id: l.accountKey, label: l.accountLabel }));
+      perAccount = perAccount.filter(({ account }) => accountBelongsToActor(actor, account));
+    }
     if (req.body?.action === "prospect-search" || req.body?.action === "geogrid" || req.body?.action === "prospect-audit") {
       const apiKey = process.env.PLACES_API_KEY;
       if (!apiKey) return res.status(400).json({ message: "Falta ativar a Places API e salvar a chave PLACES_API_KEY na Vercel." });
@@ -519,7 +529,7 @@ export default async function handler(req, res) {
     }
     if (req.body?.action === "health") {
       const rows = await buildHealth(locations, cutoffTime);
-      const hiddenMap = await getHiddenLocations();
+      const hiddenMap = await getHiddenLocations(ownerId);
       rows.forEach((row) => { row.hidden = Boolean(hiddenMap[row.name]); });
       const movement = { reviews: [0,0,0], posts: [0,0,0], media: [0,0,0] };
       for (const row of rows) for (const key of Object.keys(movement)) row.movement[key].forEach((n, i) => movement[key][i] += n);
@@ -536,7 +546,7 @@ export default async function handler(req, res) {
         }
       };
       const value = { rows, locationsCount: locations.length, movement, summary, generatedAt: new Date().toISOString() };
-      healthCache = { at: Date.now(), value };
+      if (!isManager) healthCache = { at: Date.now(), value };
       return res.status(200).json(value);
     }
     const reportMode = req.body?.action === 'report';
@@ -551,7 +561,7 @@ export default async function handler(req, res) {
       ...(error ? { message: error } : { locations: count }),
       connectedDays: Math.floor((Date.now() - new Date(account.createdAt).getTime()) / 86400000)
     }));
-    const hiddenMap = await getHiddenLocations();
+    const hiddenMap = await getHiddenLocations(ownerId);
     const queue = locations.filter((location) => !hiddenMap[location.name]);
     async function worker() {
       while (queue.length) {
@@ -621,7 +631,7 @@ export default async function handler(req, res) {
       health,
       generatedAt: new Date().toISOString()
     };
-    overviewCache = { at: Date.now(), value: overviewValue };
+    if (!isManager) overviewCache = { at: Date.now(), value: overviewValue };
     return res.status(200).json(overviewValue);
   } catch (error) {
     return res.status(500).json({ message: error.message || "Erro ao montar a caixa de entrada." });

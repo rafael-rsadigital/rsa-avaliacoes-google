@@ -353,6 +353,75 @@ function toolResult(value, isError = false) {
 }
 
 let currentScope = null;
+// Gestor (src/lib/managers.js, contrato novo): import dinamico para a chave
+// antiga sem managerId nem carregar o modulo e para o MCP nao cair se o
+// arquivo ainda nao tiver entrado. Chave COM managerId e gestor nao
+// localizado recusa (fail-closed), nunca volta ao filtro so por conta.
+let managersModulePromise = null;
+async function loadManagersModule() {
+  if (!managersModulePromise) {
+    managersModulePromise = import("../lib/managers.js").catch(() => null);
+  }
+  const mod = await managersModulePromise;
+  if (!mod) managersModulePromise = null;
+  return mod;
+}
+// activeLocationIds pode guardar "123", "locations/123" ou o recurso
+// completo "accounts/.../locations/123"; compara sempre o id pelado.
+function locationIdOf(value) {
+  const match = String(value || "").match(/locations\/([^/]+)/);
+  return match ? match[1] : String(value || "").trim();
+}
+async function isLocationActive(value) {
+  const manager = currentScope?.manager;
+  if (!manager) return true;
+  const id = locationIdOf(value);
+  if (!id) return false;
+  const activeIds = Array.isArray(manager.activeLocationIds) ? manager.activeLocationIds : [];
+  if (activeIds.some((activeId) => locationIdOf(activeId) === id)) return true;
+  const check = currentScope.managerFns?.isLocationActiveForManager;
+  if (typeof check === "function") {
+    for (const form of [id, "locations/" + id, String(value)]) {
+      try { if (await check(manager, form)) return true; } catch { /* tenta o proximo formato */ }
+    }
+  }
+  return false;
+}
+async function assertLocationActive(value) {
+  // Recusa generica: nao revela nome nem se a ficha existe em outra conta.
+  if (!(await isLocationActive(value))) throw new Error("Ficha não disponível nesta chave.");
+}
+async function filterActiveLocations(locations) {
+  if (!currentScope?.manager) return locations;
+  const flags = await Promise.all(locations.map((location) => isLocationActive(location.locationId || location.name)));
+  return locations.filter((_, index) => flags[index]);
+}
+const WRITE_TOOLS = new Set(["upload_location_media", "create_local_post", "update_location_services", "publish_replies", "save_proposal", "sign_proposal_upload", "create_manager_key"]);
+async function logWriteActivity(tool, args, result) {
+  try {
+    const manager = currentScope?.manager;
+    const logActivity = currentScope?.managerFns?.logActivity;
+    if (!manager || typeof logActivity !== "function" || !WRITE_TOOLS.has(tool) || result?.isError) return;
+    let locationIds = args.locationName ? [locationIdOf(args.locationName)] : [];
+    if (tool === "publish_replies") {
+      const parsed = JSON.parse(result.content?.[0]?.text || "{}");
+      if (!parsed.published) return;
+      locationIds = [...new Set((parsed.results || []).filter((item) => item.status === "published").map((item) => locationIdOf(item.reviewName)).filter(Boolean))];
+    }
+    const at = new Date().toISOString();
+    await logActivity({
+      managerId: currentScope.managerId,
+      managerKeyId: currentScope.id || null,
+      tool,
+      action: tool,
+      locationId: locationIds[0] || null,
+      locationIds,
+      accountKey: args.accountKey || null,
+      at,
+      createdAt: at
+    });
+  } catch { /* registro de atividade nunca derruba a escrita ja feita */ }
+}
 // Reconectar uma conta cria uma conexão nova com a mesma identificação e a
 // antiga pode estar vencida. Para chave de gestor, que acompanha a conta pela
 // identificação, vale só a conexão mais recente de cada identificação.
@@ -376,6 +445,7 @@ async function selectedAccounts(accountKey) {
 }
 
 async function callTool(name, args) {
+  if (currentScope?.manager && args.locationName) await assertLocationActive(args.locationName);
   if (currentScope && args.accountKey) {
     const all = await listGoogleOAuthAccounts();
     const allowed = all.filter(a => currentScope.accountKeys.includes(a.id) || (currentScope.accountLabels || []).includes(a.label)).map(a => a.id);
@@ -388,8 +458,8 @@ async function callTool(name, args) {
     const wanted = Array.isArray(args.accountKeys) ? args.accountKeys : [];
     const accountKeys = accounts.filter(a => wanted.includes(a.id) || wanted.includes(a.label)).map(a => a.id);
     if (!accountKeys.length) throw new Error("Conta não encontrada.");
-    const rawKey = await createManagerKey({ label: String(args.label || "Gestor").slice(0,80), accountKeys, accountLabels: accounts.filter(a => accountKeys.includes(a.id)).map(a => a.label), maxLocations: Math.min(Math.max(Number(args.maxLocations) || 7, 1), 200) });
-    return toolResult({ key: rawKey, accountKeys, maxLocations: args.maxLocations || 7 });
+    const rawKey = await createManagerKey({ label: String(args.label || "Gestor").slice(0,80), accountKeys, accountLabels: accounts.filter(a => accountKeys.includes(a.id)).map(a => a.label), maxLocations: Math.min(Math.max(Number(args.maxLocations) || 7, 1), 200), managerId: args.managerId ? String(args.managerId).slice(0, 80) : undefined });
+    return toolResult({ key: rawKey, accountKeys, maxLocations: args.maxLocations || 7, managerId: args.managerId || null });
   }
   if (name === "list_google_accounts") {
     let accounts = await listGoogleOAuthAccounts();
@@ -438,7 +508,8 @@ async function callTool(name, args) {
     // identificação tiver funcionado.
     const fatal = failures.find(({ account }) => !workedLabels.has(account.label));
     if (fatal && !locations.length) throw fatal.error;
-    return toolResult({ count: locations.length, accountsChecked, locations: locations.map((location) => ({ ...location, hidden: Boolean(hiddenMap[location.name]) })) });
+    const visible = await filterActiveLocations(locations);
+    return toolResult({ count: visible.length, accountsChecked, locations: visible.map((location) => ({ ...location, hidden: Boolean(hiddenMap[location.name]) })) });
   }
 
   if (name === "list_unanswered_reviews") {
@@ -450,7 +521,7 @@ async function callTool(name, args) {
     for (const account of accounts) {
       if (reviews.length >= maxResults) break;
       const token = await getGoogleAccessToken(account.id);
-      const locations = await listGoogleLocations(token);
+      const locations = await filterActiveLocations(await listGoogleLocations(token));
       const target = args.locationName
         ? locations.filter((location) => location.name === args.locationName)
         : locations;
@@ -632,7 +703,10 @@ async function callTool(name, args) {
 
   if (name === "get_voice_profiles") {
     const profiles = await getVoiceProfiles();
-    return toolResult(args.locationName ? { locationName: args.locationName, profile: profiles[args.locationName] || null } : { profiles });
+    if (args.locationName) return toolResult({ locationName: args.locationName, profile: profiles[args.locationName] || null });
+    if (!currentScope?.manager) return toolResult({ profiles });
+    const entries = await Promise.all(Object.entries(profiles).map(async ([locationName, profile]) => [locationName, profile, await isLocationActive(locationName)]));
+    return toolResult({ profiles: Object.fromEntries(entries.filter(([, , active]) => active).map(([locationName, profile]) => [locationName, profile])) });
   }
 
   if (name === "get_proposal") {
@@ -676,6 +750,7 @@ async function callTool(name, args) {
       throw new Error("Envie de 1 a 25 respostas por lote.");
     }
     const results = [];
+    const allowedAccountKeys = currentScope ? new Set((await listGoogleOAuthAccounts()).filter(a => (currentScope.accountKeys || []).includes(a.id) || (currentScope.accountLabels || []).includes(a.label)).map(a => a.id)) : null;
     for (const item of args.replies) {
       if (!/^accounts\/[^/]+\/locations\/[^/]+\/reviews\/[^/]+$/.test(item.reviewName || "")) {
         results.push({ reviewName: item.reviewName || null, status: "error", message: "Identificador de avaliação inválido." });
@@ -687,6 +762,8 @@ async function callTool(name, args) {
         continue;
       }
       try {
+        await assertLocationActive(item.reviewName);
+        if (allowedAccountKeys && !allowedAccountKeys.has(item.accountKey)) throw new Error("Esta chave não tem acesso a essa conta.");
         const token = await getGoogleAccessToken(item.accountKey || undefined);
         results.push({
           ...(await publishGoogleReply(token, item.reviewName, comment)),
@@ -722,11 +799,24 @@ export default async function handler(req, res) {
   const authorization = req.headers.authorization || "";
   const supplied = authorization.replace(/^Bearer\s+/i, "");
   currentScope = null;
-  if (!(expected && safeEqual(supplied, expected))) {
-    const manager = supplied ? await findManagerKey(supplied) : null;
-    if (manager) currentScope = manager;
+  const isMainKey = Boolean(expected && safeEqual(supplied, expected));
+  if (!isMainKey) {
+    const managerKey = supplied ? await findManagerKey(supplied) : null;
+    if (managerKey?.managerId) {
+      const mod = await loadManagersModule();
+      let manager = null;
+      try { manager = mod?.findManagerById ? await mod.findManagerById(managerKey.managerId) : null; } catch { manager = null; }
+      if (!manager) return json(res, 403, { error: "Acesso de gestor não localizado. Fale com a RSA Digital." });
+      if (manager.status === "suspended") return json(res, 403, { error: "Acesso suspenso. Fale com a RSA Digital para regularizar." });
+      if (manager.status === "closed") return json(res, 403, { error: "Acesso encerrado. Fale com a RSA Digital." });
+      if (manager.mcpKeyId && managerKey.id && String(manager.mcpKeyId) !== String(managerKey.id)) return json(res, 403, { error: "Chave de gestor substituída. Use a chave atual ou fale com a RSA Digital." });
+      currentScope = { ...managerKey, manager, managerFns: { isLocationActiveForManager: mod?.isLocationActiveForManager, logActivity: mod?.logActivity } };
+    } else if (managerKey) {
+      // Chave antiga sem managerId: comportamento atual, so filtro por conta.
+      currentScope = managerKey;
+    }
   }
-  if (!(expected && safeEqual(supplied, expected)) && !currentScope) {
+  if (!isMainKey && !currentScope) {
     res.setHeader("WWW-Authenticate", 'Bearer realm="RSA Digital MCP"');
     return json(res, 401, { error: "Não autorizado." });
   }
@@ -755,6 +845,7 @@ export default async function handler(req, res) {
   if (message.method === "tools/call") {
     try {
       const result = await callTool(message.params?.name, message.params?.arguments || {});
+      await logWriteActivity(message.params?.name, message.params?.arguments || {}, result);
       return json(res, 200, { jsonrpc: "2.0", id: message.id, result });
     } catch (error) {
       return json(res, 200, { jsonrpc: "2.0", id: message.id, result: toolResult({ error: error.message }, true) });
