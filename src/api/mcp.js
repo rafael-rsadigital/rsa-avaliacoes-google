@@ -18,6 +18,17 @@ import {
   safeEqual
 } from "../lib/google.js";
 import { listPhotos, listVideos } from "../lib/photos.js";
+import {
+  getGoogleLocationProfileDetails,
+  previewOrUpdateGoogleLocationAttributes,
+  previewOrManageGooglePlaceActionLink,
+  previewOrUpdateGoogleLocationFields,
+  previewOrManageGoogleLocationAdmin,
+  previewOrManageGoogleLocationVerification,
+  previewOrReviewGoogleLocationUpdates,
+  previewOrManageGoogleContent,
+  PLACE_ACTION_TYPES
+} from "../lib/profile.js";
 import { findManagerKey, createManagerKey } from "../lib/managerKeys.js";
 import { resolveGoogleLocationName } from "../lib/resolve-google-location.js";
 import { buildPerformanceReport } from "../lib/report.js";
@@ -87,7 +98,8 @@ const TOOLS = [
       type: "object",
       properties: {
         accountKey: { type: "string", description: "Identificador retornado por list_google_accounts." },
-        locationName: { type: "string", description: "Recurso completo da ficha retornado por list_locations." }
+        locationName: { type: "string", description: "Recurso completo da ficha retornado por list_locations." },
+        source: { type: "string", enum: ["all", "customer", "merchant"], default: "all", description: "customer só fotos e vídeos postados por clientes, merchant só os da empresa." }
       },
       required: ["accountKey", "locationName"],
       additionalProperties: false
@@ -353,6 +365,152 @@ const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
   },
   {
+    name: "get_location_profile_details",
+    description: "Lê o cadastro completo de uma ficha numa chamada só: campos (descrição, telefone, site, endereço, área, abertura, horários especiais), atributos disponíveis para a categoria com o valor atual, botões de ação (agendar, reservar, pedir, comprar), administradores, status e opções de verificação e edições do Google aguardando revisão. Somente leitura. Use sections para pedir só uma parte.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        accountKey: { type: "string", description: "Identificador retornado por list_google_accounts." },
+        locationName: { type: "string", description: "Recurso completo da ficha retornado por list_locations." },
+        sections: { type: "array", items: { type: "string", enum: ["fields", "attributes", "placeActions", "admins", "verification", "googleUpdates"] }, description: "Opcional: partes desejadas. Sem este campo, retorna todas." }
+      },
+      required: ["accountKey", "locationName"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+  },
+  {
+    name: "update_location_attributes",
+    description: "ALTERA atributos da ficha (acessibilidade, estacionamento, pagamento, Wi-Fi, agendamento e outros da categoria), com prévia obrigatória: sem confirm:true, nada é gravado. Use nomes e valores retornados por get_location_profile_details. Valor simples em value: true/false, texto de opção, lista de opções ou link HTTPS.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        accountKey: { type: "string", description: "Identificador retornado por list_google_accounts." },
+        locationName: { type: "string", description: "Recurso completo da ficha retornado por list_locations." },
+        attributes: { type: "array", minItems: 1, maxItems: 100, items: { type: "object" }, description: "Atributos a alterar: name (attributes/...), value simples ou values/uriValues/repeatedEnumValue no formato do Google." },
+        confirm: { type: "boolean", description: "Sem true, retorna só a prévia antes/depois, sem gravar. Com true, grava." }
+      },
+      required: ["accountKey", "locationName", "attributes"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
+  },
+  {
+    name: "manage_place_action_links",
+    description: "Cria, altera ou apaga botão de ação da ficha no Google (agendar, reservar mesa, pedir comida, comprar online), com prévia obrigatória: sem confirm:true, nada é gravado. action create usa placeActionType e uri; update e delete usam o name retornado por get_location_profile_details.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        accountKey: { type: "string", description: "Identificador retornado por list_google_accounts." },
+        locationName: { type: "string", description: "Recurso completo da ficha retornado por list_locations." },
+        action: { type: "string", enum: ["create", "update", "delete"], default: "create" },
+        name: { type: "string", description: "Botão existente, para update e delete." },
+        placeActionType: { type: "string", enum: PLACE_ACTION_TYPES },
+        uri: { type: "string", description: "Link HTTPS para onde o botão leva." },
+        isPreferred: { type: "boolean", description: "Botão preferido do tipo na ficha." },
+        confirm: { type: "boolean", description: "Sem true, retorna só a prévia antes/depois, sem gravar. Com true, grava." }
+      },
+      required: ["accountKey", "locationName"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
+  },
+  {
+    name: "update_location_fields",
+    description: "ALTERA campos do cadastro da ficha com prévia obrigatória: descrição, telefone, site, endereço, área de atendimento, data de abertura, horários especiais de feriado e temporariamente fechado (status CLOSED_TEMPORARILY, reabre com OPEN). Sem confirm:true, nada é gravado. Só os campos informados em fields mudam.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        accountKey: { type: "string", description: "Identificador retornado por list_google_accounts." },
+        locationName: { type: "string", description: "Recurso completo da ficha retornado por list_locations." },
+        fields: { type: "object", description: "Campos a alterar: description, primaryPhone, additionalPhones, websiteUri, storefrontAddress, serviceArea, openingDate (AAAA-MM-DD), status, specialHours." },
+        confirm: { type: "boolean", description: "Sem true, retorna só a prévia antes/depois, sem gravar. Com true, grava." }
+      },
+      required: ["accountKey", "locationName", "fields"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
+  },
+  {
+    name: "manage_location_admins",
+    description: "Convida ou remove administrador da ficha no Google, com prévia obrigatória: sem confirm:true, nada é enviado. action invite usa emailAddress e role MANAGER ou OWNER, e a pessoa precisa aceitar no e-mail. action remove usa o name retornado por get_location_profile_details.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        accountKey: { type: "string", description: "Identificador retornado por list_google_accounts." },
+        locationName: { type: "string", description: "Recurso completo da ficha retornado por list_locations." },
+        action: { type: "string", enum: ["invite", "remove"], default: "invite" },
+        name: { type: "string", description: "Administrador existente, para remove." },
+        emailAddress: { type: "string" },
+        adminName: { type: "string" },
+        role: { type: "string", enum: ["MANAGER", "OWNER"], default: "MANAGER" },
+        confirm: { type: "boolean", description: "Sem true, retorna só a prévia antes/depois, sem gravar. Com true, grava." }
+      },
+      required: ["accountKey", "locationName"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
+  },
+  {
+    name: "manage_location_verification",
+    description: "Inicia ou conclui a verificação da ficha no Google, com prévia obrigatória: sem confirm:true, nada é iniciado. action start usa method retornado nas opções de get_location_profile_details e pode enviar código à empresa. action complete usa verificationId e o pin recebido pela empresa.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        accountKey: { type: "string", description: "Identificador retornado por list_google_accounts." },
+        locationName: { type: "string", description: "Recurso completo da ficha retornado por list_locations." },
+        action: { type: "string", enum: ["start", "complete"], default: "start" },
+        method: { type: "string", enum: ["ADDRESS", "EMAIL", "PHONE_CALL", "SMS", "AUTO"] },
+        phoneNumber: { type: "string" },
+        emailAddress: { type: "string" },
+        verificationId: { type: "string" },
+        pin: { type: "string", description: "Código recebido pela empresa, só para complete." },
+        confirm: { type: "boolean", description: "Sem true, retorna só a prévia antes/depois, sem gravar. Com true, grava." }
+      },
+      required: ["accountKey", "locationName"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
+  },
+  {
+    name: "review_google_updates",
+    description: "Revisa edições que o Google ou um usuário sugeriu na ficha: decision accept grava os valores sugeridos, reject mantém os da empresa. Com prévia obrigatória: sem confirm:true, nada é gravado e retorna o que muda campo a campo. fields opcional limita a campos específicos do diffMask.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        accountKey: { type: "string", description: "Identificador retornado por list_google_accounts." },
+        locationName: { type: "string", description: "Recurso completo da ficha retornado por list_locations." },
+        decision: { type: "string", enum: ["accept", "reject"] },
+        fields: { type: "array", items: { type: "string" }, description: "Opcional: campos do diffMask a revisar. Sem este campo, revisa todos." },
+        confirm: { type: "boolean", description: "Sem true, retorna só a prévia antes/depois, sem gravar. Com true, grava." }
+      },
+      required: ["accountKey", "locationName", "decision"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
+  },
+  {
+    name: "manage_location_content",
+    description: "Apaga ou corrige conteúdo já publicado na ficha, com prévia obrigatória: sem confirm:true, nada é apagado. kind reply_edit e reply_delete usam reviewName; post_delete usa postName; media_delete e media_category usam mediaName e category. Nomes completos retornados pelas leituras.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        accountKey: { type: "string", description: "Identificador retornado por list_google_accounts." },
+        locationName: { type: "string", description: "Recurso completo da ficha retornado por list_locations." },
+        kind: { type: "string", enum: ["reply_edit", "reply_delete", "post_delete", "media_delete", "media_category"] },
+        reviewName: { type: "string" },
+        comment: { type: "string", description: "Texto novo da resposta, para reply_edit." },
+        postName: { type: "string" },
+        mediaName: { type: "string" },
+        category: { type: "string", enum: MEDIA_CATEGORIES },
+        confirm: { type: "boolean", description: "Sem true, retorna só a prévia antes/depois, sem gravar. Com true, grava." }
+      },
+      required: ["accountKey", "locationName", "kind"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
+  },
+  {
     name: "get_performance_report",
     description: "Lê o relatório de desempenho de uma ficha no Perfil da Empresa: visualizações, interações, comparação com o mesmo período do ano anterior (ou período anterior, se não houver dado do ano passado), palavras-chave mensais e resumo de avaliações. Somente leitura.",
     inputSchema: {
@@ -517,7 +675,7 @@ async function filterActiveLocations(locations) {
   const flags = await Promise.all(locations.map((location) => isLocationActive(location.locationId || location.name)));
   return locations.filter((_, index) => flags[index]);
 }
-const WRITE_TOOLS = new Set(["upload_location_media", "create_local_post", "update_location_services", "add_location_services", "update_location_hours", "update_location_categories", "publish_replies", "save_proposal", "sign_proposal_upload", "create_manager_key"]);
+const WRITE_TOOLS = new Set(["upload_location_media", "create_local_post", "update_location_services", "add_location_services", "update_location_hours", "update_location_categories", "update_location_attributes", "manage_place_action_links", "update_location_fields", "manage_location_admins", "manage_location_verification", "review_google_updates", "manage_location_content", "publish_replies", "save_proposal", "sign_proposal_upload", "create_manager_key"]);
 async function logWriteActivity(tool, args, result) {
   try {
     const manager = currentScope?.manager;
@@ -681,7 +839,9 @@ async function callTool(name, args) {
     const accounts = await selectedAccounts(args.accountKey);
     const token = await getGoogleAccessToken(accounts[0].id);
     const media = await listGoogleMedia(token, args.locationName);
-    return toolResult({ count: media.length, media });
+    const source = ["customer", "merchant"].includes(args.source) ? args.source : "all";
+    const filtered = source === "all" ? media : media.filter((item) => source === "customer" ? item.customer : !item.customer);
+    return toolResult({ count: filtered.length, total: media.length, customerCount: media.filter((item) => item.customer).length, media: filtered });
   }
 
   if (name === "upload_location_media") {
@@ -827,6 +987,54 @@ async function callTool(name, args) {
       primaryCategory: args.primaryCategory,
       additionalCategories: args.additionalCategories
     }, args.confirm === true));
+  }
+
+  if (name === "get_location_profile_details") {
+    const accounts = await selectedAccounts(args.accountKey);
+    const token = await getGoogleAccessToken(accounts[0].id);
+    return toolResult(await getGoogleLocationProfileDetails(token, args.locationName, args.sections));
+  }
+
+  if (name === "update_location_attributes") {
+    const accounts = await selectedAccounts(args.accountKey);
+    const token = await getGoogleAccessToken(accounts[0].id);
+    return toolResult(await previewOrUpdateGoogleLocationAttributes(token, args.locationName, args.attributes, args.confirm === true));
+  }
+
+  if (name === "manage_place_action_links") {
+    const accounts = await selectedAccounts(args.accountKey);
+    const token = await getGoogleAccessToken(accounts[0].id);
+    return toolResult(await previewOrManageGooglePlaceActionLink(token, args.locationName, args, args.confirm === true));
+  }
+
+  if (name === "update_location_fields") {
+    const accounts = await selectedAccounts(args.accountKey);
+    const token = await getGoogleAccessToken(accounts[0].id);
+    return toolResult(await previewOrUpdateGoogleLocationFields(token, args.locationName, args.fields, args.confirm === true));
+  }
+
+  if (name === "manage_location_admins") {
+    const accounts = await selectedAccounts(args.accountKey);
+    const token = await getGoogleAccessToken(accounts[0].id);
+    return toolResult(await previewOrManageGoogleLocationAdmin(token, args.locationName, args, args.confirm === true));
+  }
+
+  if (name === "manage_location_verification") {
+    const accounts = await selectedAccounts(args.accountKey);
+    const token = await getGoogleAccessToken(accounts[0].id);
+    return toolResult(await previewOrManageGoogleLocationVerification(token, args.locationName, args, args.confirm === true));
+  }
+
+  if (name === "review_google_updates") {
+    const accounts = await selectedAccounts(args.accountKey);
+    const token = await getGoogleAccessToken(accounts[0].id);
+    return toolResult(await previewOrReviewGoogleLocationUpdates(token, args.locationName, args, args.confirm === true));
+  }
+
+  if (name === "manage_location_content") {
+    const accounts = await selectedAccounts(args.accountKey);
+    const token = await getGoogleAccessToken(accounts[0].id);
+    return toolResult(await previewOrManageGoogleContent(token, args.locationName, args, args.confirm === true));
   }
 
   if (name === "get_performance_report") {

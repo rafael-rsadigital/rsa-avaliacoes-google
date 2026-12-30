@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createManagerKey, setManagerKeysActive } from "../../lib/managerKeys.js";
 import { randomBytes } from "node:crypto";
 import { getActor, accountBelongsToActor, actorAccountScope, actorLocationRefusal } from "../../lib/auth.js";
-import { getManagers, saveManagers, publicManager, hashToken, activateLocation, deactivateLocation, managerQuota, managerBilling, managerMapQuota, monthKey, logActivity, getActivities, locationIdOf, findManagerById } from "../../lib/managers.js";
+import { getManagers, saveManagers, publicManager, hashToken, activateLocation, deactivateLocation, managerQuota, managerBilling, managerMapQuota, monthKey, logActivity, getActivities, locationIdOf, findManagerById, isLocationActiveForManager } from "../../lib/managers.js";
 import {
   listGoogleOAuthAccounts,
   getGoogleAccessToken,
@@ -15,11 +15,25 @@ import {
   previewOrUpdateGoogleLocationServices,
   previewOrAddGoogleLocationServices,
   searchGoogleCategories,
+  listGoogleMedia,
   hasValidSession,
   safeEqual,
   signState,
   verifyState
 } from "../../lib/google.js";
+import {
+  getGoogleLocationProfileDetails,
+  previewOrUpdateGoogleLocationAttributes,
+  previewOrManageGooglePlaceActionLink,
+  previewOrUpdateGoogleLocationFields,
+  previewOrManageGoogleLocationAdmin,
+  previewOrManageGoogleLocationVerification,
+  previewOrReviewGoogleLocationUpdates,
+  previewOrManageGoogleContent,
+  listProfileEvents,
+  previewOrUpdateNotificationSetting,
+  getNotificationSetting
+} from "../../lib/profile.js";
 import {
   buildPerformanceReport,
   cleanReportText,
@@ -316,6 +330,27 @@ async function locationProfile(body, actor) {
     data = await previewOrUpdateGoogleLocationServices(token, locationName, body.serviceItems, body.confirm === true);
   } else if (body.action === "location-services-add") {
     data = await previewOrAddGoogleLocationServices(token, locationName, body.services, body.confirm === true);
+  } else if (body.action === "location-profile") {
+    data = await getGoogleLocationProfileDetails(token, locationName, body.sections);
+  } else if (body.action === "location-attributes-update") {
+    data = await previewOrUpdateGoogleLocationAttributes(token, locationName, body.attributes, body.confirm === true);
+  } else if (body.action === "location-place-actions") {
+    data = await previewOrManageGooglePlaceActionLink(token, locationName, body, body.confirm === true);
+  } else if (body.action === "location-fields-update") {
+    data = await previewOrUpdateGoogleLocationFields(token, locationName, body.fields, body.confirm === true);
+  } else if (body.action === "location-admins") {
+    data = await previewOrManageGoogleLocationAdmin(token, locationName, body, body.confirm === true);
+  } else if (body.action === "location-verification") {
+    data = await previewOrManageGoogleLocationVerification(token, locationName, body, body.confirm === true);
+  } else if (body.action === "location-google-updates") {
+    data = await previewOrReviewGoogleLocationUpdates(token, locationName, body, body.confirm === true);
+  } else if (body.action === "location-content-manage") {
+    data = await previewOrManageGoogleContent(token, locationName, body, body.confirm === true);
+  } else if (body.action === "location-media-list") {
+    const media = await listGoogleMedia(token, locationName);
+    const source = ["customer", "merchant"].includes(body.source) ? body.source : "all";
+    const filtered = source === "all" ? media : media.filter((item) => source === "customer" ? item.customer : !item.customer);
+    data = { count: filtered.length, total: media.length, customerCount: media.filter((item) => item.customer).length, media: filtered };
   } else {
     return { status: 400, data: { message: "Ação de cadastro inválida." } };
   }
@@ -482,6 +517,43 @@ async function createLocation(body) {
   };
 }
 
+// Alertas em tempo real registrados pelo Pub/Sub. Gestor só vê evento de
+// ficha ativa dele; dono vê todos.
+async function profileEvents(actor) {
+  const events = await listProfileEvents();
+  const visible = actor?.type === "manager"
+    ? events.filter((event) => event.locationId && isLocationActiveForManager(actor.manager, event.locationId))
+    : events;
+  return { status: 200, data: { count: visible.length, events: visible.slice(-100).reverse() } };
+}
+
+// Configuração de notificação é por conta comercial do Google e só do dono:
+// é o tópico do projeto dele que recebe os eventos de todas as fichas.
+async function notificationSetting(body, actor, hasAdminKey) {
+  if (actor?.type !== "owner" && !hasAdminKey) return { status: 403, data: { message: "Sem acesso." } };
+  const accountKey = clean(body.accountKey, 100);
+  if (!accountKey) return { status: 400, data: { message: "Selecione a conta Google conectada." } };
+  const token = await getGoogleAccessToken(accountKey);
+  const response = await fetch("https://mybusinessaccountmanagement.googleapis.com/v1/accounts", {
+    headers: { Authorization: "Bearer " + token }, cache: "no-store"
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) return { status: response.status, data: { message: data.error?.message || "Não foi possível listar as contas comerciais." } };
+  const accounts = data.accounts || [];
+  if (body.mode === "update") {
+    const results = [];
+    for (const account of accounts) {
+      results.push({ account: account.name, ...(await previewOrUpdateNotificationSetting(token, account.name, body, body.confirm === true)) });
+    }
+    return { status: 200, data: { results } };
+  }
+  const results = [];
+  for (const account of accounts) {
+    results.push({ account: account.name, accountName: account.accountName || "", setting: await getNotificationSetting(token, account.name) });
+  }
+  return { status: 200, data: { results } };
+}
+
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST") return res.status(405).json({ message: "Método não permitido." });
@@ -499,7 +571,11 @@ export default async function handler(req, res) {
     "manager-activities", "manager-link-account", "manager-me", "manager-activate", "manager-deactivate",
     "manager-available", "manager-buy-extra", "manager-new-key", "manager-activate-all",
     "location-hours", "location-hours-update", "location-services",
-    "location-categories-update", "location-services-update", "location-services-add"
+    "location-categories-update", "location-services-update", "location-services-add",
+    "location-profile", "location-attributes-update", "location-place-actions",
+    "location-fields-update", "location-admins", "location-verification",
+    "location-google-updates", "location-content-manage", "location-media-list",
+    "profile-events", "notification-setting"
   ]);
   const publicActions = new Set(["performance-report-public", "proposal-public"]);
   const actor = hasAdminKey ? { type: "owner" } : await getActor(req);
@@ -624,7 +700,22 @@ export default async function handler(req, res) {
       case "location-categories-update":
       case "location-services-update":
       case "location-services-add":
+      case "location-profile":
+      case "location-attributes-update":
+      case "location-place-actions":
+      case "location-fields-update":
+      case "location-admins":
+      case "location-verification":
+      case "location-google-updates":
+      case "location-content-manage":
+      case "location-media-list":
         result = await locationProfile(body, actor);
+        break;
+      case "profile-events":
+        result = await profileEvents(actor);
+        break;
+      case "notification-setting":
+        result = await notificationSetting(body, actor, hasAdminKey);
         break;
       case "claim-search":
         result = await searchGoogleLocations(body);

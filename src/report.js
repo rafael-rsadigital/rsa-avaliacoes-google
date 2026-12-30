@@ -68,6 +68,9 @@
             ${card("Cliques para ligar", summary.calls, "", period.comparisonType)}
             ${card("Solicitações de rota", summary.directions, "", period.comparisonType)}
             ${card("Cliques em mensagens", summary.messages, "", period.comparisonType)}
+            ${summary.extra?.bookings ? card("Reservas pelo Google", summary.extra.bookings, "", period.comparisonType) : ""}
+            ${summary.extra?.foodOrders ? card("Pedidos de comida", summary.extra.foodOrders, "", period.comparisonType) : ""}
+            ${summary.extra?.foodMenuClicks ? card("Cliques no cardápio", summary.extra.foodMenuClicks, "", period.comparisonType) : ""}
           </div>
         </section>
 

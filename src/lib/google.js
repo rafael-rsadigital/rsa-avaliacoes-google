@@ -445,7 +445,12 @@ export async function listGoogleMedia(token, locationName, maxPages = 0) {
         thumbnailUrl: item.thumbnailUrl || null,
         sourceUrl: item.sourceUrl || null,
         createTime: item.createTime || null,
-        description: item.description || ""
+        description: item.description || "",
+        customer: Boolean(item.attribution),
+        attribution: item.attribution ? {
+          profileName: item.attribution.profileName || null,
+          profilePhotoUrl: item.attribution.profilePhotoUrl || null
+        } : null
       });
     }
     pageToken = page.nextPageToken || "";

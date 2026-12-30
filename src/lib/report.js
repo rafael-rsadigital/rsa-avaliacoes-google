@@ -10,10 +10,21 @@ export const REPORT_METRICS = [
   "WEBSITE_CLICKS",
   "CALL_CLICKS",
   "BUSINESS_DIRECTION_REQUESTS",
-  "MESSAGING_CLICKS"
+  "MESSAGING_CLICKS",
+  // Só aparecem no relatório quando a ficha tem o recurso: reservas pelo
+  // Google, pedidos de comida e cliques no cardápio. Não entram no total
+  // de interações.
+  "BUSINESS_BOOKINGS",
+  "BUSINESS_FOOD_ORDERS",
+  "BUSINESS_FOOD_MENU_CLICKS"
 ];
 const IMPRESSION_METRICS = REPORT_METRICS.slice(0, 4);
-const ACTION_METRICS = REPORT_METRICS.slice(4);
+const ACTION_METRICS = ["WEBSITE_CLICKS", "CALL_CLICKS", "BUSINESS_DIRECTION_REQUESTS", "MESSAGING_CLICKS"];
+const EXTRA_METRICS = [
+  ["bookings", "BUSINESS_BOOKINGS"],
+  ["foodOrders", "BUSINESS_FOOD_ORDERS"],
+  ["foodMenuClicks", "BUSINESS_FOOD_MENU_CLICKS"]
+];
 const cache = new Map();
 const CACHE_MS = 10 * 60 * 1000;
 
@@ -44,7 +55,7 @@ function subtractYear(iso) {
   return [year - 1, String(month).padStart(2, "0"), String(safeDay).padStart(2, "0")].join("-");
 }
 function hasRealData(metrics) {
-  if (metrics.some((metric) => metric.error)) return false;
+  if (metrics.some((metric) => metric.error && !EXTRA_METRICS.some(([, name]) => name === metric.metric))) return false;
   return metrics.some((metric) => metric.values.some((item) => Number(item.value || 0) > 0));
 }
 function daysBetween(startDate, endDate) {
@@ -306,7 +317,10 @@ async function buildReport(input) {
       websiteClicks: comparison(sumMetric(current, ["WEBSITE_CLICKS"]), sumMetric(previous, ["WEBSITE_CLICKS"])),
       calls: comparison(sumMetric(current, ["CALL_CLICKS"]), sumMetric(previous, ["CALL_CLICKS"])),
       directions: comparison(sumMetric(current, ["BUSINESS_DIRECTION_REQUESTS"]), sumMetric(previous, ["BUSINESS_DIRECTION_REQUESTS"])),
-      messages: comparison(sumMetric(current, ["MESSAGING_CLICKS"]), sumMetric(previous, ["MESSAGING_CLICKS"]))
+      messages: comparison(sumMetric(current, ["MESSAGING_CLICKS"]), sumMetric(previous, ["MESSAGING_CLICKS"])),
+      extra: Object.fromEntries(EXTRA_METRICS
+        .map(([key, metric]) => [key, comparison(sumMetric(current, [metric]), sumMetric(previous, [metric]))])
+        .filter(([, value]) => (value.value || 0) > 0 || (value.previous || 0) > 0))
     },
     breakdown: {
       search: sumMetric(current, ["BUSINESS_IMPRESSIONS_DESKTOP_SEARCH", "BUSINESS_IMPRESSIONS_MOBILE_SEARCH"]),
@@ -335,7 +349,7 @@ async function buildReport(input) {
 }
 
 export async function buildPerformanceReport(input) {
-  const key = ["yoy-v2", input.accountKey, normalizeLocationId(input.locationId || input.locationName), input.startDate, input.endDate].join("|");
+  const key = ["yoy-v3", input.accountKey, normalizeLocationId(input.locationId || input.locationName), input.startDate, input.endDate].join("|");
   const cached = cache.get(key);
   if (cached && Date.now() - cached.at < CACHE_MS) return cached.report;
   const report = await buildReport(input);
