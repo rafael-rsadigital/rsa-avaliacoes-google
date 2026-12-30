@@ -461,6 +461,11 @@
             '<div><small>Faixa</small><strong style="font-size:16px">' + data.band + '</strong></div>' +
             '<div><small>Nota e avaliações</small><strong style="font-size:16px">' + (data.facts.rating ? String(data.facts.rating).replace('.', ',') + '★ · ' + data.facts.reviews : 'Sem avaliações') + '</strong></div>' +
             '<div><small>Postagens / galeria</small><strong style="font-size:16px">' + data.facts.postsLive + ' / ' + data.facts.media + '</strong></div></div>' +
+            (data.competitorReviews ? '<div class="dash-section-title">Concorrentes para "' + data.competitorReviews.keyword + '"</div>' +
+              data.competitorReviews.top3.map((rival, index) =>
+                '<p style="margin:8px 0">' + (index + 1) + 'º <strong>' + rival.name + '</strong> · ' +
+                (rival.rating !== null ? String(rival.rating).replace('.', ',') + '★ · ' : '') + rival.reviews + ' avaliações</p>').join("") +
+              '<p style="margin:8px 0"><strong>' + row.title + '</strong> · ' + data.facts.reviews + ' avaliações</p>' : '') +
             pillars.map(pillar => '<div class="dash-section-title">' + pillar + '</div>' +
               data.items.filter(i => i.pillar === pillar).map(i =>
                 '<p style="margin:8px 0"><strong>' + i.label + '</strong> · ' + i.points + '/' + i.max + ' · ' + i.detail +
