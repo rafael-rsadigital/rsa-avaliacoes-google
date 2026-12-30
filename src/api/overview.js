@@ -2,7 +2,7 @@ import { hasValidSession, listGoogleLocalPosts, listGoogleMedia, listGoogleRevie
 import { getVoiceProfiles, saveVoiceProfile, getHiddenLocations, saveHiddenLocation } from "../lib/voice.js";
 import { listPhotos, listVideos } from "../lib/photos.js";
 import { getActor, actorAccountScope } from "../lib/auth.js";
-import { locationIdOf } from "../lib/managers.js";
+import { locationIdOf, getManagers, saveManagers, consumeMap, logActivity } from "../lib/managers.js";
 
 let overviewCache = { at: 0, value: null };
 const placeNameCache = new Map();
@@ -293,7 +293,8 @@ export default async function handler(req, res) {
       }
       const keyword = String(req.body?.keyword || "").trim();
       if (!keyword) return res.status(400).json({ message: "Informe a palavra-chave." });
-      const grid = [3, 5, 7, 9].includes(Number(req.body?.grid)) ? Number(req.body.grid) : 5;
+      // Gestor: grade travada em 5x5. Dono continua com 3x3 a 9x9.
+      const grid = isManager ? 5 : ([3, 5, 7, 9].includes(Number(req.body?.grid)) ? Number(req.body.grid) : 5);
       const radiusKm = Math.min(20, Math.max(0.5, Number(req.body?.radiusKm) || 3));
       let target = null;
       if (req.body?.prospect?.placeId) {
@@ -342,6 +343,18 @@ export default async function handler(req, res) {
         centerLat = found[0].location.latitude;
         centerLng = found[0].location.longitude;
         centerLabel = found[0].formattedAddress || found[0].displayName?.text || String(req.body.centerQuery);
+      }
+      // Contador de mapas do gestor: cada mapa gerado conta 1 no mes.
+      let mapQuota = null;
+      if (isManager) {
+        const managers = await getManagers();
+        const manager = managers.find((m) => m.id === actor.manager.id);
+        if (!manager || manager.status !== "active") return res.status(403).json({ message: "Acesso indisponível." });
+        const outcome = consumeMap(manager);
+        if (!outcome.ok) return res.status(409).json({ message: outcome.message, mapQuota: outcome.quota });
+        await saveManagers(managers);
+        mapQuota = outcome.quota;
+        await logActivity({ managerId: manager.id, action: "map-generated", origin: "central" });
       }
       const stepKm = grid > 1 ? (radiusKm * 2) / (grid - 1) : 0;
       const points = [];
@@ -420,7 +433,7 @@ export default async function handler(req, res) {
         .slice(0, 15);
       const ranked = points.filter((point) => point.rank);
       return res.status(200).json({
-        keyword, grid, radiusKm, title: target.title, centerLabel,
+        keyword, grid, radiusKm, title: target.title, centerLabel, mapQuota,
         warning: target.isServiceArea ? "Empresa de área de atendimento sem endereço público: a Places API do Google não retorna esse tipo de ficha nos resultados, então a posição dela neste mapa não é confiável. Os concorrentes mostrados são reais." : null,
         center: { latitude: centerLat, longitude: centerLng },
         competitors: competitorList,

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createManagerKey, setManagerKeysActive } from "../../lib/managerKeys.js";
 import { randomBytes } from "node:crypto";
 import { getActor, accountBelongsToActor, actorAccountScope, actorLocationRefusal } from "../../lib/auth.js";
-import { getManagers, saveManagers, publicManager, hashToken, activateLocation, deactivateLocation, managerQuota, monthKey, logActivity, getActivities, locationIdOf } from "../../lib/managers.js";
+import { getManagers, saveManagers, publicManager, hashToken, activateLocation, deactivateLocation, managerQuota, managerBilling, managerMapQuota, monthKey, logActivity, getActivities, locationIdOf } from "../../lib/managers.js";
 import {
   listGoogleOAuthAccounts,
   getGoogleAccessToken,
@@ -378,7 +378,7 @@ export default async function handler(req, res) {
     "accounts", "categories", "create-location", "invite-link", "create-manager-key",
     "managers-list", "manager-create", "manager-update", "manager-status", "manager-extra-slot",
     "manager-activities", "manager-link-account", "manager-me", "manager-activate", "manager-deactivate",
-    "manager-available", "manager-buy-extra", "manager-new-key"
+    "manager-available", "manager-buy-extra", "manager-new-key", "manager-activate-all"
   ]);
   const publicActions = new Set(["performance-report-public", "proposal-public"]);
   const actor = hasAdminKey ? { type: "owner" } : await getActor(req);
@@ -534,6 +534,8 @@ export default async function handler(req, res) {
           id: randomBytes(9).toString("hex"), name: clean(body.name, 120), company: clean(body.company, 120),
           email, status: "pending", maxLocations: Math.min(Math.max(Number(body.maxLocations) || 10, 1), 500),
           extraSlots: [], accountKeys: [], accountLabels: [], activeLocationIds: [], monthUsage: {},
+          mapUsage: {}, mapMonthlyLimit: Math.min(Math.max(Number(body.mapMonthlyLimit ?? 25) || 0, 0), 10000),
+          mapPackagePrice: 14.9, freePartner: body.freePartner === true,
           inviteHash: hashToken(inviteToken), inviteExp: Date.now() + 7 * 24 * 60 * 60 * 1000,
           sessionVersion: 1, createdAt: new Date().toISOString()
         };
@@ -551,6 +553,9 @@ export default async function handler(req, res) {
         if (body.maxLocations != null) manager.maxLocations = Math.min(Math.max(Number(body.maxLocations) || 1, 1), 500);
         if (body.name != null) manager.name = clean(body.name, 120);
         if (body.company != null) manager.company = clean(body.company, 120);
+        if (body.mapMonthlyLimit != null) manager.mapMonthlyLimit = Math.min(Math.max(Number(body.mapMonthlyLimit) || 0, 0), 10000);
+        if (body.mapPackagePrice != null) manager.mapPackagePrice = Math.min(Math.max(Number(body.mapPackagePrice) || 0, 0), 10000);
+        if (body.freePartner != null) manager.freePartner = body.freePartner === true;
         await saveManagers(managers);
         result = { status: 200, data: { manager: publicManager(manager) } };
         break;
@@ -622,7 +627,7 @@ export default async function handler(req, res) {
         for (const { account, error } of perAccount) {
           if (error) available.push({ accountKey: account.id, accountLabel: account.label, error: "Conta precisa reconectar." });
         }
-        result = { status: 200, data: { available, quota: managerQuota(actor.manager) } };
+        result = { status: 200, data: { available, quota: managerQuota(actor.manager), mapQuota: managerMapQuota(actor.manager), billing: managerBilling(actor.manager) } };
         break;
       }
       case "manager-activate":
@@ -649,6 +654,29 @@ export default async function handler(req, res) {
           await logActivity({ managerId: manager.id, action: "location-deactivated", locationId, refunded: outcome.refunded, origin: "central" });
         }
         result = { status: 200, data: { manager: publicManager(manager) } };
+        break;
+      }
+      case "manager-activate-all": {
+        if (actor?.type !== "manager") { result = { status: 403, data: { message: "Sem acesso." } }; break; }
+        const managers = await getManagers();
+        const manager = managers.find((m) => m.id === actor.manager.id);
+        const { locations } = await listLocationsAcrossAccounts(false, {
+          accountScope: actorAccountScope(actor)
+        });
+        let activated = 0, skipped = 0;
+        const seen = new Set();
+        for (const location of locations) {
+          const locationId = locationIdOf(location.name);
+          if (!locationId || seen.has(locationId)) continue;
+          seen.add(locationId);
+          const outcome = activateLocation(manager, locationId);
+          if (outcome.ok && !outcome.already) activated++;
+          else if (!outcome.ok) skipped++;
+        }
+        await saveManagers(managers);
+        await logActivity({ managerId: manager.id, action: "locations-activated-all", activated, skipped, origin: "central" });
+        result = { status: 200, data: { manager: publicManager(manager), activated, skipped,
+          message: activated + " ficha(s) ativada(s)." + (skipped ? " " + skipped + " ficou(aram) de fora pelo limite do plano neste mês." : "") + " Atualize a Central para elas aparecerem em Negócios, Avaliações e Fotos." } };
         break;
       }
       case "manager-buy-extra": {

@@ -135,8 +135,65 @@ export async function getActivities(managerId) {
   return managerId ? rows.filter((r) => r.managerId === managerId) : rows;
 }
 
+// Preco por ficha ativada no mes, sem minimo: ativou, deveu no mes.
+// Faixa pelo total de fichas do mes: ate 10 = 9,90; 11 a 20 = 7,90;
+// 21 em diante = 6,90, sempre por ficha.
+export function locationUnitPrice(count) {
+  const n = Number(count) || 0;
+  if (n <= 0) return 0;
+  if (n <= 10) return 9.9;
+  if (n <= 20) return 7.9;
+  return 6.9;
+}
+export const MAP_PACKAGE_LIMIT = 25;
+export const MAP_PACKAGE_PRICE = 14.9;
+
+// Contador de mapas do mes por gestor. Pacote padrao: 25 mapas por
+// R$ 14,90. Rafael pode ajustar o limite (mapMonthlyLimit) ou liberar
+// sem custo (freePartner), para os primeiros gestores parceiros.
+export function managerMapQuota(manager, date = new Date()) {
+  const month = monthKey(date);
+  const used = Number(manager?.mapUsage?.[month]) || 0;
+  const free = manager?.freePartner === true;
+  const limit = free ? null : Math.max(0, Number(manager?.mapMonthlyLimit ?? MAP_PACKAGE_LIMIT) || 0);
+  return {
+    month, used, limit, free,
+    packagePrice: free ? 0 : Number(manager?.mapPackagePrice ?? MAP_PACKAGE_PRICE),
+    remaining: limit == null ? null : Math.max(0, limit - used)
+  };
+}
+// Consome 1 mapa do mes. Retorna {ok, quota} ou {ok:false, message, quota}.
+export function consumeMap(manager, now = new Date()) {
+  const quota = managerMapQuota(manager, now);
+  if (quota.limit != null && quota.used >= quota.limit) {
+    return { ok: false, quota, message: "Limite de mapas do mês atingido: " + quota.used + " de " + quota.limit + " mapas usados. O pacote é de " + MAP_PACKAGE_LIMIT + " mapas por R$ 14,90/mês. Peça aumento do limite para gerar mais mapas." };
+  }
+  const month = monthKey(now);
+  manager.mapUsage = manager.mapUsage || {};
+  manager.mapUsage[month] = (Number(manager.mapUsage[month]) || 0) + 1;
+  return { ok: true, quota: managerMapQuota(manager, now) };
+}
+
+// Valor estimado do mes: fichas ativadas no mes pela faixa + pacote de
+// mapas se ja gerou algum mapa. Parceiro sem custo: zero.
+export function managerBilling(manager, date = new Date()) {
+  const quota = managerQuota(manager, date);
+  const maps = managerMapQuota(manager, date);
+  const free = manager?.freePartner === true;
+  const unitPrice = locationUnitPrice(quota.usedThisMonth);
+  const locationsTotal = free ? 0 : Math.round(quota.usedThisMonth * unitPrice * 100) / 100;
+  const mapsTotal = free || maps.used === 0 ? 0 : maps.packagePrice;
+  return {
+    month: quota.month, free,
+    locationsUsed: quota.usedThisMonth, activeCount: quota.activeCount,
+    unitPrice, locationsTotal,
+    mapsUsed: maps.used, mapLimit: maps.limit, mapsTotal,
+    total: Math.round((locationsTotal + mapsTotal) * 100) / 100
+  };
+}
+
 export function publicManager(manager) {
   if (!manager) return null;
   const { passHash, inviteHash, ...rest } = manager;
-  return { ...rest, quota: managerQuota(manager) };
+  return { ...rest, quota: managerQuota(manager), mapQuota: managerMapQuota(manager), billing: managerBilling(manager) };
 }

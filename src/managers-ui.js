@@ -8,6 +8,7 @@
     return data;
   }
   const admin = (action, extra) => api("/api/google/admin", { action, ...(extra || {}) });
+  const brl = (v) => "R$ " + Number(v || 0).toFixed(2).replace(".", ",");
 
   // Formulario de login do gestor dentro da caixa de entrada atual.
   const loginBox = document.getElementById("loginBox");
@@ -69,18 +70,25 @@
       const { managers } = await admin("managers-list");
       body.innerHTML = `
         <h3>Novo gestor</h3>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">${input("mgName", "Nome")}${input("mgCompany", "Empresa")}${input("mgEmail", "E-mail", "email")}${input("mgLimit", "Limite de fichas", "number")}
+        <div style="display:flex;gap:8px;flex-wrap:wrap">${input("mgName", "Nome")}${input("mgCompany", "Empresa")}${input("mgEmail", "E-mail", "email")}${input("mgLimit", "Limite de fichas", "number")}${input("mgMaps", "Mapas/mês (padrão 25)", "number")}
+        <label style="display:flex;align-items:center;gap:6px"><input id="mgFree" type="checkbox"> Parceiro sem custo</label>
         <button class="btn primary" id="mgCreate" type="button">Criar e gerar convite</button></div>
         <p id="mgMsg"></p>
         <h3 style="margin-top:24px">Gestores cadastrados</h3>
         <div id="mgList">${managers.length ? "" : "<p>Nenhum gestor ainda.</p>"}</div>`;
       const list = body.querySelector("#mgList");
       for (const m of managers) {
-        const q = m.quota || {};
+        const q = m.quota || {}; const b = m.billing || {}; const mq = m.mapQuota || {};
         const card = document.createElement("article");
         card.style.cssText = "border:1px solid #e2e8f0;border-radius:12px;padding:14px;margin:10px 0";
         card.innerHTML = `<strong>${esc(m.company || m.name || m.email)}</strong> · ${esc(m.email)} · estado: ${esc(m.status)}<br>
-          Plano: ${q.usedThisMonth ?? 0} de ${q.limit ?? m.maxLocations} fichas usadas neste mês · ${q.activeCount ?? 0} ativas · contas: ${esc((m.accountLabels || []).join(", ") || "nenhuma")}
+          Plano: ${q.usedThisMonth ?? 0} de ${q.limit ?? m.maxLocations} fichas usadas neste mês · ${q.activeCount ?? 0} ativas · contas: ${esc((m.accountLabels || []).join(", ") || "nenhuma")}<br>
+          Valor estimado do mês: <strong>${b.free ? "sem custo (parceiro)" : brl(b.total)}</strong> · fichas ${b.locationsUsed ?? 0} × ${brl(b.unitPrice)} = ${brl(b.locationsTotal)} · mapas ${mq.used ?? 0} de ${mq.limit == null ? "sem limite" : mq.limit} neste mês${b.mapsTotal ? " · pacote de mapas " + brl(b.mapsTotal) : ""}
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">
+            <label>Mapas/mês <input class="mgMapLimit" type="number" min="0" value="${mq.limit == null ? 25 : mq.limit}" style="width:80px;padding:8px;border:1px solid #cbd5e1;border-radius:8px"></label>
+            <button class="btn secondary" data-act="maps" type="button">Salvar limite de mapas</button>
+            <button class="btn secondary" data-act="free" type="button">${m.freePartner ? "Voltar a cobrar" : "Liberar sem custo"}</button>
+          </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
             <button class="btn secondary" data-act="suspend" type="button">Suspender</button>
             <button class="btn secondary" data-act="reactivate" type="button">Reativar</button>
@@ -93,6 +101,8 @@
             if (btn.dataset.act === "suspend") await admin("manager-status", { managerId: m.id, status: "suspended" });
             if (btn.dataset.act === "reactivate") await admin("manager-status", { managerId: m.id, status: "active" });
             if (btn.dataset.act === "extra") await admin("manager-extra-slot", { managerId: m.id, qty: 1 });
+            if (btn.dataset.act === "maps") await admin("manager-update", { managerId: m.id, mapMonthlyLimit: Number(card.querySelector(".mgMapLimit").value) || 0 });
+            if (btn.dataset.act === "free") await admin("manager-update", { managerId: m.id, freePartner: !m.freePartner });
             if (btn.dataset.act === "activities") {
               const { activities } = await admin("manager-activities", { managerId: m.id });
               out.innerHTML = activities.length ? "<ul>" + activities.map((a) => `<li>${esc(new Date(a.at).toLocaleString("pt-BR"))} · ${esc(a.action)}${a.locationId ? " · ficha " + esc(a.locationId) : ""}</li>`).join("") + "</ul>" : "<p>Sem atividades registradas.</p>";
@@ -108,7 +118,9 @@
         try {
           const data = await admin("manager-create", {
             name: body.querySelector("#mgName").value, company: body.querySelector("#mgCompany").value,
-            email: body.querySelector("#mgEmail").value, maxLocations: Number(body.querySelector("#mgLimit").value) || 10
+            email: body.querySelector("#mgEmail").value, maxLocations: Number(body.querySelector("#mgLimit").value) || 10,
+            mapMonthlyLimit: body.querySelector("#mgMaps").value === "" ? 25 : Number(body.querySelector("#mgMaps").value),
+            freePartner: body.querySelector("#mgFree").checked
           });
           msg.innerHTML = `Convite criado. Envie este link ao gestor (válido por 7 dias): <br><code style="word-break:break-all">${esc(data.inviteUrl)}</code>`;
         } catch (e) { msg.textContent = e.message; }
@@ -119,12 +131,18 @@
   async function renderMeuPlano(manager, notice) {
     const body = panel("Meu plano e minhas fichas", "Carregando...");
     try {
-      const { available, quota } = await admin("manager-available");
+      const { available, quota, mapQuota, billing } = await admin("manager-available");
+      const b = billing || {}; const mq = mapQuota || {};
       body.innerHTML = `
         <p><strong>${esc(manager.company || manager.name || "")}</strong> · ${quota.usedThisMonth} de ${quota.limit} fichas usadas neste mês · ${quota.activeCount} ativas.
         Desativar não devolve a vaga do mês, exceto nas primeiras 24 horas.</p>
+        <p>Preço por ficha ativada no mês, sem mínimo: até 10 fichas R$ 9,90/ficha · 11 a 20 R$ 7,90/ficha · 21 ou mais R$ 6,90/ficha.
+        Você ativou <strong>${b.locationsUsed ?? quota.usedThisMonth} ficha(s)</strong> neste mês${b.unitPrice ? " a " + brl(b.unitPrice) + "/ficha" : ""}: <strong>${b.free ? "sem custo (parceiro)" : brl(b.locationsTotal)}</strong>.
+        Mapas de posicionamento (grade 5x5): <strong>${mq.used ?? 0} de ${mq.limit == null ? "sem limite" : mq.limit}</strong> neste mês${b.mapsTotal ? " · pacote " + brl(b.mapsTotal) : " · pacote de 25 mapas por R$ 14,90/mês"}.
+        Valor estimado do mês: <strong>${b.free ? "sem custo" : brl(b.total)}</strong>.</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin:12px 0">
           <a class="btn primary" href="/api/google/connect?manager=1" style="text-decoration:none">Conectar conta Google</a>
+          <button class="btn primary" id="activateAll" type="button">Ativar todas as fichas</button>
           <button class="btn secondary" id="buyExtra" type="button">Liberar vaga adicional neste mês</button>
           <button class="btn secondary" id="newKey" type="button">Gerar chave para minha IA</button>
         </div><p id="planMsg">${esc(notice || "")}</p>
@@ -152,6 +170,13 @@
       }
       const refreshCentral = body.querySelector("#refreshCentral");
       if (refreshCentral) refreshCentral.onclick = () => location.reload();
+      body.querySelector("#activateAll").onclick = async (event) => {
+        event.target.disabled = true;
+        try {
+          const data = await admin("manager-activate-all");
+          renderMeuPlano(data.manager, data.message);
+        } catch (e) { body.querySelector("#planMsg").textContent = e.message; event.target.disabled = false; }
+      };
       body.querySelector("#buyExtra").onclick = async () => {
         try { const data = await admin("manager-buy-extra", { qty: 1 }); body.querySelector("#planMsg").textContent = data.message; renderMeuPlano(data.manager); }
         catch (e) { body.querySelector("#planMsg").textContent = e.message; }
@@ -187,6 +212,13 @@
         foot.textContent = (session.manager.company || session.manager.name || "Gestor") + " · Plano: " + (q.usedThisMonth ?? 0) + " de " + (q.limit ?? session.manager.maxLocations) + " fichas neste mês";
       }
       addButton("Meu plano e fichas", () => renderMeuPlano(session.manager));
+      // Grade do mapa travada em 5x5 para gestor (servidor tambem trava).
+      const lockGrid = () => document.querySelectorAll(".geogrid-size").forEach((sel) => {
+        sel.querySelectorAll("option").forEach((opt) => { if (opt.value !== "5") opt.remove(); });
+        sel.value = "5";
+      });
+      lockGrid();
+      new MutationObserver(lockGrid).observe(document.body, { childList: true, subtree: true });
     }
   }).catch(() => {});
 })();
