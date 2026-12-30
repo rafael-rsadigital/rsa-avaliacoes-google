@@ -216,7 +216,7 @@
     const items = (data.competitors || []).map((item, index) =>
       '<div class="geogrid-competitor' + (item.isTarget ? ' is-target' : '') + '">' +
       '<span class="geogrid-competitor-rank">' + (index + 1) + '</span>' +
-      '<div><strong>' + item.name + '</strong><small>Top 3 em ' + item.top3 + ' ponto(s) · 1º em ' + item.first + ' · média ' + item.average + '</small></div></div>').join("");
+      '<div><strong>' + item.name + '</strong><small>Top 3 em ' + item.top3 + ' ponto(s) · 1º em ' + item.first + ' · média ' + item.average + (item.reviews !== null && item.reviews !== undefined ? ' · ' + String(item.rating).replace('.', ',') + '★ (' + item.reviews + ' avaliações)' : '') + '</small></div></div>').join("");
     return '<aside class="geogrid-sidebar"><h3>Quem aparece no top 3</h3>' + (items || '<p class="cutoff-msg">Nenhum concorrente resolvido.</p>') + '</aside>';
   }
 
@@ -441,12 +441,35 @@
       }
       run.addEventListener("click", () => { manualCenter = null; generate(); });
     }
+    function showAudit() {
+      content.innerHTML = '<div class="nav-placeholder-card"><h2>Análise da ficha</h2><p>Calculando pontuação com cadastro, reputação e conteúdo...</p></div>';
+      fetch("/api/overview", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "audit", locationName: row.name }) })
+        .then(r => r.json()).then(data => {
+          if (!data.items) { content.innerHTML = '<div class="nav-placeholder-card"><p>' + (data.message || "Não foi possível analisar.") + '</p></div>'; return; }
+          const pillars = [...new Set(data.items.map(i => i.pillar))];
+          const fixes = data.items.filter(i => i.fix).sort((a, b) => (b.max - b.points) - (a.max - a.points));
+          content.innerHTML =
+            '<div class="dash-strip"><div><small>Pontuação da ficha</small><strong>' + data.score + '/100</strong></div>' +
+            '<div><small>Faixa</small><strong style="font-size:16px">' + data.band + '</strong></div>' +
+            '<div><small>Nota e avaliações</small><strong style="font-size:16px">' + (data.facts.rating ? String(data.facts.rating).replace('.', ',') + '★ · ' + data.facts.reviews : 'Sem avaliações') + '</strong></div>' +
+            '<div><small>Postagens / galeria</small><strong style="font-size:16px">' + data.facts.postsLive + ' / ' + data.facts.media + '</strong></div></div>' +
+            pillars.map(pillar => '<div class="dash-section-title">' + pillar + '</div>' +
+              data.items.filter(i => i.pillar === pillar).map(i =>
+                '<p style="margin:8px 0"><strong>' + i.label + '</strong> · ' + i.points + '/' + i.max + ' · ' + i.detail +
+                (i.fix ? '<br><span class="cutoff-msg">Corrigir: ' + i.fix + '</span>' : '') + '</p>').join("")).join("") +
+            (fixes.length ? '<div class="dash-section-title">Corrigir primeiro</div>' + fixes.slice(0, 5).map(i => '<p style="margin:8px 0">• <strong>' + i.label + '</strong>: ' + i.fix + '</p>').join("") : '') +
+            '<button type="button" class="btn primary" onclick="window.print()" style="margin-top:14px">Imprimir ou salvar em PDF</button>' +
+            '<p class="cutoff-msg">Pontuação interna da RSA Digital, calculada dos dados da ficha. Não é nota do Google.</p>';
+        }).catch(() => { content.innerHTML = '<div class="nav-placeholder-card"><p>Não foi possível analisar agora.</p></div>'; });
+    }
     const tabDefs = [
       ["Visão Geral", showOverview],
       ["Avaliações", () => showAction("Avaliações", row.pendingReviews + " avaliação(ões) sem resposta nesta ficha.", () => { selectLocationByName(row.name); setView("reviews"); })],
       ["Postagens", () => showAction("Postagens", row.scheduledCount + " postagem(ns) agendada(s). Última há " + daysLabel(row.lastPostDays) + ".", () => { selectLocationByName(row.name); setView("publications"); })],
       ["Galeria", () => showAction("Galeria", row.mediaCount + " mídias na galeria. Última há " + daysLabel(row.lastMediaDays) + ".", () => { location.href = "/fotos.html?location=" + encodeURIComponent(row.name || ""); })],
       ["Posicionamento", showGeogrid],
+      ["Análise", showAudit],
       ["Relatório", () => showAction("Relatório", "Desempenho completo com link para o cliente e PDF.", () => setView("reports"))]
     ];
     tabDefs.forEach(([label, fn], index) => {

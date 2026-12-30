@@ -311,26 +311,27 @@ export default async function handler(req, res) {
           if (placeNameCache.has(id)) { competitors[id] = placeNameCache.get(id); continue; }
           try {
             const response = await fetch("https://places.googleapis.com/v1/places/" + encodeURIComponent(id), {
-              headers: { "X-Goog-Api-Key": apiKey, "X-Goog-FieldMask": "id,displayName,formattedAddress" }
+              headers: { "X-Goog-Api-Key": apiKey, "X-Goog-FieldMask": "id,displayName,formattedAddress,rating,userRatingCount" }
             });
             const data = await response.json().catch(() => ({}));
             const name = data.displayName?.text || "Empresa";
-            placeNameCache.set(id, name);
-            competitors[id] = name;
+            const info = { name, rating: data.rating ?? null, reviews: data.userRatingCount ?? null };
+            placeNameCache.set(id, info);
+            competitors[id] = info;
           } catch {
-            competitors[id] = "Empresa";
+            competitors[id] = { name: "Empresa", rating: null, reviews: null };
           }
         }
       }
       await Promise.all(Array.from({ length: 6 }, detailWorker));
       for (const point of points) {
-        point.top = point.topIds.slice(0, 10).map((id, index) => ({ rank: index + 1, name: competitors[id] || "Empresa", isTarget: id === target.placeId }));
+        point.top = point.topIds.slice(0, 10).map((id, index) => ({ rank: index + 1, name: competitors[id]?.name || "Empresa", rating: competitors[id]?.rating ?? null, reviews: competitors[id]?.reviews ?? null, isTarget: id === target.placeId }));
         delete point.topIds;
       }
       const competitorMap = new Map();
       for (const point of points) {
         for (const item of point.top.slice(0, 3)) {
-          const entry = competitorMap.get(item.name) || { name: item.name, isTarget: item.isTarget, top3: 0, first: 0, rankSum: 0 };
+          const entry = competitorMap.get(item.name) || { name: item.name, isTarget: item.isTarget, rating: item.rating ?? null, reviews: item.reviews ?? null, top3: 0, first: 0, rankSum: 0 };
           entry.top3++;
           if (item.rank === 1) entry.first++;
           entry.rankSum += item.rank;
@@ -356,6 +357,51 @@ export default async function handler(req, res) {
         },
         generatedAt: new Date().toISOString()
       });
+    }
+    if (req.body?.action === "audit") {
+      const location = locations.find((item) => item.name === req.body?.locationName);
+      if (!location) return res.status(404).json({ message: "Empresa não encontrada nas contas conectadas." });
+      const token = location.accessToken;
+      const [reviews, posts, media] = await Promise.all([
+        listGoogleReviews(token, location, true, 0).catch(() => []),
+        listGoogleLocalPosts(token, location.name).catch(() => []),
+        listGoogleMedia(token, location.name).catch(() => [])
+      ]);
+      const stars = { ONE: 1, TWO: 2, THREE: 3, FOUR: 4, FIVE: 5 };
+      const rated = reviews.filter((r) => stars[r.starRating]);
+      const rating = rated.length ? rated.reduce((sum, r) => sum + stars[r.starRating], 0) / rated.length : null;
+      const answered = reviews.filter((r) => r.hasReply).length;
+      const lastReviewDays = daysSince(reviews[0]?.createTime);
+      const livePosts = posts.filter((post) => post.state === "LIVE");
+      const scheduledPosts = posts.filter((post) => post.state === "SCHEDULED");
+      const lastPostDays = daysSince(livePosts[0]?.createTime);
+      const lastMediaDays = daysSince(media[0]?.createTime);
+      const items = [];
+      const add = (pillar, label, points, max, detail, fix) => items.push({ pillar, label, points: Math.round(points), max, detail, fix: points >= max ? "" : fix });
+      add("Cadastro", "Categoria principal", location.categories?.primaryCategory ? 8 : 0, 8, location.categories?.primaryCategory?.displayName || "Não informada", "Definir a categoria principal mais específica do serviço.");
+      const extraCats = location.categories?.additionalCategories?.length || 0;
+      add("Cadastro", "Categorias adicionais", extraCats >= 2 ? 6 : extraCats === 1 ? 3 : 0, 6, extraCats + " adicional(is)", "Adicionar categorias adicionais dos serviços reais.");
+      add("Cadastro", "Telefone", location.phone ? 5 : 0, 5, location.phone || "Não informado", "Informar telefone ou WhatsApp na ficha.");
+      add("Cadastro", "Site", location.websiteUri ? 6 : 0, 6, location.websiteUri || "Não informado", "Ligar o site ou página da empresa na ficha.");
+      add("Cadastro", "Horários", location.regularHours?.periods?.length ? 5 : 0, 5, location.regularHours?.periods?.length ? "Horários preenchidos" : "Não informados", "Preencher os horários de funcionamento.");
+      const desc = String(location.description || "");
+      add("Cadastro", "Descrição", desc.length >= 250 ? 5 : desc.length ? 2 : 0, 5, desc.length + " caracteres", "Escrever descrição com serviços, cidade e diferenciais.");
+      add("Cadastro", "Endereço ou área", location.address || location.serviceArea ? 5 : 0, 5, location.address ? "Endereço público" : location.serviceArea ? "Área de atendimento" : "Não informado", "Confirmar endereço ou área de atendimento.");
+      add("Reputação", "Nota média", rating >= 4.7 ? 12 : rating >= 4.5 ? 10 : rating >= 4 ? 7 : rating >= 3.5 ? 4 : rating ? 2 : 0, 12, rating ? rating.toFixed(2).replace(".", ",") : "Sem avaliações", "Pedir avaliação a cliente satisfeito e cuidar das negativas.");
+      add("Reputação", "Quantidade de avaliações", reviews.length >= 100 ? 10 : reviews.length >= 50 ? 8 : reviews.length >= 20 ? 5 : reviews.length >= 1 ? 2 : 0, 10, reviews.length + " avaliações", "Criar rotina de pedido de avaliação no atendimento.");
+      add("Reputação", "Avaliação recente", lastReviewDays !== null && lastReviewDays <= 30 ? 6 : lastReviewDays !== null && lastReviewDays <= 90 ? 3 : 0, 6, lastReviewDays === null ? "Nenhuma" : "Última há " + lastReviewDays + " dia(s)", "Voltar a receber avaliações com frequência.");
+      const rate = reviews.length ? answered / reviews.length : 0;
+      add("Reputação", "Respostas às avaliações", rate >= 0.9 ? 7 : rate >= 0.5 ? 4 : rate > 0 ? 2 : 0, 7, answered + " de " + reviews.length + " respondidas", "Responder as avaliações recentes e manter a rotina.");
+      add("Conteúdo", "Postagem recente", lastPostDays !== null && lastPostDays <= 7 ? 8 : lastPostDays !== null && lastPostDays <= 30 ? 5 : livePosts.length ? 2 : 0, 8, lastPostDays === null ? "Nenhuma" : "Última há " + lastPostDays + " dia(s)", "Publicar atualização com foto real toda semana.");
+      add("Conteúdo", "Fila de postagens", scheduledPosts.length >= 4 ? 4 : scheduledPosts.length ? 2 : 0, 4, scheduledPosts.length + " agendada(s)", "Deixar fila agendada para não parar.");
+      add("Conteúdo", "Galeria", media.length >= 50 ? 8 : media.length >= 20 ? 6 : media.length >= 10 ? 4 : media.length ? 2 : 0, 8, media.length + " mídias", "Subir fotos reais variadas do trabalho e do local.");
+      add("Conteúdo", "Foto recente na galeria", lastMediaDays !== null && lastMediaDays <= 30 ? 5 : lastMediaDays !== null && lastMediaDays <= 90 ? 2 : 0, 5, lastMediaDays === null ? "Nenhuma" : "Última há " + lastMediaDays + " dia(s)", "Renovar a galeria com foto real recente.");
+      const total = items.reduce((sum, item) => sum + item.points, 0);
+      const max = items.reduce((sum, item) => sum + item.max, 0);
+      const score = Math.round(total / max * 100);
+      return res.status(200).json({ title: location.title, score, band: score >= 80 ? "Bom" : score >= 55 ? "Atenção" : "Crítico", items,
+        facts: { rating: rating ? +rating.toFixed(2) : null, reviews: reviews.length, answered, postsLive: livePosts.length, scheduled: scheduledPosts.length, media: media.length },
+        generatedAt: new Date().toISOString() });
     }
     if (req.body?.action === "health") {
       const rows = await buildHealth(locations, cutoffTime);
