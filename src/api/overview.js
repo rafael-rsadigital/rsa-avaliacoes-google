@@ -417,7 +417,7 @@ export default async function handler(req, res) {
           if (top3.length) {
             const counts = top3.map((place) => place.userRatingCount).sort((a, b) => a - b);
             competitorReviews = { keyword, medianTop3: counts[Math.floor(counts.length / 2)],
-              top3: top3.map((place) => ({ name: place.displayName?.text || "Empresa", rating: place.rating ?? null, reviews: place.userRatingCount })) };
+              top3: rivals.slice(0, 10).map((place) => ({ name: place.displayName?.text || "Empresa", rating: place.rating ?? null, reviews: place.userRatingCount })) };
           }
         } catch {}
       }
