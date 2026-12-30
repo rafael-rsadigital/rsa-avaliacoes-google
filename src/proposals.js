@@ -455,6 +455,20 @@
         field("Seu insight sobre a empresa", content.insightText, value => { content.insightText = value; }, { textarea: true, tall: true, wide: true }),
         field("Oportunidades (uma por linha)", content.opportunitiesText, value => { content.opportunitiesText = value; }, { textarea: true, wide: true })
       );
+      const savedAnalysis = localStorage.getItem("rsa:analysisForProposal");
+      if (savedAnalysis) {
+        const importButton = button("Importar análise da ficha", "btn secondary", () => {
+          try {
+            const analysis = JSON.parse(savedAnalysis);
+            content.insightText = analysis.insightText || content.insightText;
+            content.opportunitiesText = analysis.opportunitiesText || content.opportunitiesText;
+            if (!content.companyName && analysis.company) content.companyName = analysis.company;
+            state.dirty = true;
+            openEditor({ ...state.current, content });
+          } catch {}
+        });
+        insightSection.append(importButton);
+      }
       insightSection.append(checklist, insightGrid);
       editor.append(insightSection);
 

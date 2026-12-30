@@ -500,10 +500,8 @@
               const size = Math.round(Math.sqrt(map.points.length));
               mapBox.innerHTML = '<div class="dash-section-title">Mapa de posicionamento para "' + keyword + '"</div>' +
                 '<p class="cutoff-msg">Top 3 em ' + map.summary.top3 + ' de ' + map.summary.total + ' pontos · aparece em ' + map.summary.ranked + ' · posição média ' + (map.summary.average ?? "—") + '. Grade 5x5, raio de 3 km, centro no endereço da empresa.</p>' +
-                '<div style="display:grid;grid-template-columns:repeat(' + size + ',44px);gap:6px;margin:10px 0">' +
-                map.points.map(point => '<span style="width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;color:#fff;background:' +
-                  (!point.rank ? "#9ca3af" : point.rank <= 3 ? "#16a34a" : point.rank <= 10 ? "#f59e0b" : "#dc2626") + '">' + (point.rank || "—") + '</span>').join("") + '</div>' +
-                '<p class="cutoff-msg">Verde: top 3 · Amarelo: 4º a 10º · Vermelho: 11º a 20º · Cinza: fora dos 20 primeiros.</p>';
+                '<div class="geogrid-layout"><div class="geogrid-leaflet"></div>' + geogridSidebarHtml(map) + '</div>';
+              renderGeogridMap(mapBox.querySelector(".geogrid-leaflet"), map, null);
             }).catch(() => { mapBox.innerHTML = '<p class="cutoff-msg">Mapa não gerado agora.</p>'; });
         }
       }).catch(() => { auditResult.innerHTML = '<div class="nav-placeholder-card"><p>Não foi possível analisar agora.</p></div>'; });
@@ -734,6 +732,7 @@
       '<select class="geogrid-size companies-search"><option value="3">Grade 3x3</option><option value="5" selected>Grade 5x5</option><option value="7">Grade 7x7</option><option value="9">Grade 9x9</option></select>' +
       '<input type="text" class="geogrid-center companies-search" placeholder="Centro opcional: cidade ou bairro">' +
       '<button type="button" class="btn primary geogrid-run">Gerar mapa</button>' +
+      '<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="prospect-map"> Incluir mapa de posicionamento</label>' +
       '<button type="button" class="btn secondary prospect-audit-run">Analisar ficha</button></div>' +
       '<div class="geogrid-result"></div>';
     placeholder.append(section);
@@ -802,7 +801,13 @@
         const pillars = [...new Set(data.items.map(i => i.pillar))];
         result.innerHTML =
           '<h3 style="margin:14px 0 2px">' + data.title + '</h3><p class="cutoff-msg">' + data.address + '</p>' +
-          '<div style="text-align:center;margin:10px 0"><div style="font-size:40px;font-weight:800">' + data.score + '</div>' +
+          '<div style="text-align:center;margin:10px 0"><svg width="260" height="150" viewBox="0 0 260 150">' +
+          '<path d="M30 130 A100 100 0 0 1 86 44" fill="none" stroke="#ef4444" stroke-width="22"/>' +
+          '<path d="M92 41 A100 100 0 0 1 168 41" fill="none" stroke="#f59e0b" stroke-width="22"/>' +
+          '<path d="M174 44 A100 100 0 0 1 230 130" fill="none" stroke="#22c55e" stroke-width="22"/>' +
+          '<line x1="130" y1="130" x2="' + (130 + 82 * Math.cos(Math.PI * (1 - data.score / 100))) + '" y2="' + (130 - 82 * Math.sin(Math.PI * (1 - data.score / 100))) + '" stroke="#111827" stroke-width="4"/>' +
+          '<circle cx="130" cy="130" r="8" fill="#111827"/></svg>' +
+          '<div style="font-size:34px;font-weight:800;margin-top:-28px">' + data.score + '</div>' +
           '<div class="cutoff-msg">Pontuação da ficha · ' + data.band + ' · ' + (data.facts.rating ? String(data.facts.rating).replace(".", ",") + '★ · ' : '') + data.facts.reviews + ' avaliações</div></div>' +
           pillars.map(pillar => '<div class="dash-section-title">' + pillar + '</div>' +
             data.items.filter(i => i.pillar === pillar).map(i =>
@@ -818,8 +823,32 @@
               '<span style="flex:1;height:16px;background:#e5e7eb;border-radius:4px;overflow:hidden"><span style="display:block;height:100%;width:' + Math.round(rival.reviews / maxReviews * 100) + '%;background:' + (rival.isTarget ? '#dc2626' : '#2563eb') + '"></span></span>' +
               '<strong style="flex:0 0 90px;font-size:13px">' + rival.reviews + (rival.rating !== null ? ' · ' + String(rival.rating).replace(".", ",") + '★' : '') + '</strong></div>';
             }).join("") : '') +
-          '<button type="button" class="btn primary" onclick="window.print()" style="margin-top:14px">Imprimir ou salvar em PDF</button>' +
+          '<div class="prospect-map-result"></div>' +
+          '<button type="button" class="btn primary" onclick="window.print()" style="margin-top:14px">Imprimir ou salvar em PDF</button> ' +
+          '<button type="button" class="btn secondary send-to-proposal" style="margin-top:14px">Enviar análise para proposta</button>' +
           '<p class="cutoff-msg">Análise de dados públicos da ficha, sem acesso à conta da empresa. Postagens, respostas e desempenho interno só aparecem com acesso. Pontuação interna da RSA Digital, não é nota do Google.</p>';
+        result.querySelector(".send-to-proposal").addEventListener("click", () => {
+          const fixes = data.items.filter(i => i.fix).map(i => i.label + ": " + i.fix);
+          const insight = "Analisei a ficha da " + data.title + " no Google. A pontuação atual é " + data.score + " de 100 (" + data.band + "), com " +
+            (data.facts.rating ? String(data.facts.rating).replace(".", ",") + " de nota e " : "") + data.facts.reviews + " avaliações." +
+            (data.competitorReviews ? " Para a busca \"" + data.competitorReviews.keyword + "\", a média dos concorrentes da região é de " + data.competitorReviews.average +
+              " avaliações e a empresa está na posição " + data.competitorReviews.position + " de " + data.competitorReviews.total + " em quantidade de avaliações." : "");
+          localStorage.setItem("rsa:analysisForProposal", JSON.stringify({ company: data.title, insightText: insight, opportunitiesText: fixes.join("\n") }));
+          msg.textContent = "Análise guardada. Abra Propostas, crie ou edite a proposta e clique em Importar análise.";
+        });
+        if (q(".prospect-map").checked && q(".geogrid-keyword").value.trim()) {
+          const mapBox = result.querySelector(".prospect-map-result");
+          mapBox.innerHTML = '<p class="cutoff-msg">Gerando mapa de posicionamento...</p>';
+          fetch("/api/overview", { method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "geogrid", prospect, keyword: q(".geogrid-keyword").value.trim(), radiusKm: Number(q(".geogrid-radius").value), grid: Number(q(".geogrid-size").value) }) })
+            .then(r => r.json()).then(map => {
+              if (!map.points) { mapBox.innerHTML = '<p class="cutoff-msg">Mapa não gerado.</p>'; return; }
+              mapBox.innerHTML = '<div class="dash-section-title">Mapa de posicionamento para "' + map.keyword + '"</div>' +
+                '<p class="cutoff-msg">Top 3 em ' + map.summary.top3 + ' de ' + map.summary.total + ' pontos · aparece em ' + map.summary.ranked + ' · posição média ' + (map.summary.average ?? "—") + '.</p>' +
+                '<div class="geogrid-layout"><div class="geogrid-leaflet"></div>' + geogridSidebarHtml(map) + '</div>';
+              renderGeogridMap(mapBox.querySelector(".geogrid-leaflet"), map, null);
+            }).catch(() => { mapBox.innerHTML = '<p class="cutoff-msg">Mapa não gerado agora.</p>'; });
+        }
       } catch (error) { msg.textContent = error.message; }
     });
   }
