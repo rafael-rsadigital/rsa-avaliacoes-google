@@ -1,6 +1,6 @@
 import { getGoogleAccessToken, safeEqual, hasValidSession, signState, verifyState, photoLinkCode } from "../lib/google.js";
 import { BANNER_JPEG_BASE64 } from "../lib/banner.js";
-import { cleanupOldPhotos, createSignedUpload, deletePhotos, listPhotos, publicPhotoUrl, cleanupOldVideos, createSignedVideoUpload, deleteVideos, listVideos, publicVideoUrl, slugifyFileName, savePhotoLink, readPhotoLink } from "../lib/photos.js";
+import { cleanupOldPhotos, createSignedUpload, deletePhotos, listPhotos, publicPhotoUrl, cleanupOldVideos, createSignedVideoUpload, deleteVideos, listVideos, publicVideoUrl, slugifyFileName, savePhotoLink, readPhotoLink, convertHeicPhoto, isHeicName } from "../lib/photos.js";
 import { resolveGoogleLocationName } from "../lib/resolve-google-location.js";
 
 const CATEGORIES = new Set(["ADDITIONAL","EXTERIOR","INTERIOR","PRODUCT","AT_WORK","FOOD_AND_DRINK","MENU","COMMON_AREA","ROOMS","TEAMS"]);
@@ -60,7 +60,7 @@ async function photosHandler(req, res) {
       if (payload.scope !== "photo-upload") throw new Error("Link de upload inválido.");
       const ext = String(req.body?.extension || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "");
       const isVideo = ["mp4", "mov"].includes(ext);
-      if (!isVideo && !["jpg", "jpeg", "png", "webp", "heic", "heif"].includes(ext)) throw new Error("Envie apenas fotos JPG, PNG ou WebP e vídeos MP4 ou MOV de até 30 segundos e no máximo 75 MB.");
+      if (!isVideo && !["jpg", "jpeg", "png", "webp", "heic", "heif", "gif", "bmp", "avif"].includes(ext)) throw new Error("Envie apenas fotos JPG, PNG ou WebP e vídeos MP4 ou MOV de até 30 segundos e no máximo 75 MB.");
       const stamp = new Date().toISOString().slice(0, 10);
       const name = slugifyFileName(req.body?.comment, (isVideo ? "video-" : "foto-") + Date.now()) + "-" + Math.random().toString(36).slice(2, 7) + "." + (ext === "jpeg" ? "jpg" : ext);
       const path = payload.folder + "/" + stamp + "/" + name;
@@ -70,15 +70,34 @@ async function photosHandler(req, res) {
       return res.status(200).json({ uploadUrl, path, publicUrl: isVideo ? publicVideoUrl(path) : publicPhotoUrl(path), fileName: name, kind: isVideo ? "video" : "photo" });
     }
 
+    if (action === "convert-uploaded") {
+      const payload = verifyState(req.body?.token);
+      if (payload.scope !== "photo-upload") throw new Error("Link de upload inválido.");
+      const path = String(req.body?.path || "");
+      if (!path.startsWith(payload.folder + "/") || path.includes("..")) throw new Error("Arquivo inválido.");
+      const converted = await convertHeicPhoto(path);
+      return res.status(200).json({ converted });
+    }
+
     if (!hasValidSession(req)) return res.status(401).json({ message: "Entre na Central para gerenciar as fotos." });
 
     if (action === "list") {
       const folder = locationFolder(req.body?.locationName);
       const removed = (await cleanupOldPhotos(folder).catch(() => 0)) + (await cleanupOldVideos(folder).catch(() => 0));
-      const photos = (await listPhotos(folder)).map((item) => ({ ...item, kind: "photo" }));
+      let listed = await listPhotos(folder);
+      // Reserva: HEIC que ficou sem converter vira JPG aqui, até 3 por
+      // listagem para não estourar o tempo da função.
+      let pendingConversion = 0;
+      const heicItems = listed.filter((item) => isHeicName(item.name));
+      for (const item of heicItems.slice(0, 3)) {
+        try { await convertHeicPhoto(item.path); } catch { pendingConversion++; }
+      }
+      if (heicItems.length > 3) pendingConversion += heicItems.length - 3;
+      if (heicItems.length) listed = await listPhotos(folder);
+      const photos = listed.map((item) => ({ ...item, kind: "photo" }));
       const videos = (await listVideos(folder).catch(() => [])).map((item) => ({ ...item, kind: "video" }));
       const all = [...photos, ...videos].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-      return res.status(200).json({ photos: all, removedExpired: removed });
+      return res.status(200).json({ photos: all, removedExpired: removed, pendingConversion });
     }
 
     if (action === "delete") {

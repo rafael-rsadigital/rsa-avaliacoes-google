@@ -81,7 +81,6 @@ button.send:disabled{background:#cbd5e1;cursor:not-allowed}
   </div>
 </div>
 <p class="credit">RSA Digital Consultoria</p>
-<script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
 <script>
 let token = new URLSearchParams(location.search).get("token") || "";
 const slug = new URLSearchParams(location.search).get("slug") || (location.pathname.match(/^\/f\/([a-z0-9-]+)/i) || [])[1] || "";
@@ -99,7 +98,7 @@ function render() {
     const isVideo = item.file.type.startsWith("video/") || /\.(mp4|mov)$/i.test(item.file.name);
     const img = document.createElement(isVideo ? "video" : "img");
     if (isVideo) { img.muted = true; img.playsInline = true; img.preload = "metadata"; }
-    if (!/\.hei[cf]$/i.test(item.file.name)) img.src = URL.createObjectURL(item.file);
+    if (/\.hei[cf]$/i.test(item.file.name)) { img.alt = "Foto HEIC"; } else img.src = URL.createObjectURL(item.file);
     const fields = document.createElement("div"); fields.className = "fields";
     fields.innerHTML = '<div class="name"></div>';
     fields.querySelector(".name").textContent = item.file.name;
@@ -154,18 +153,11 @@ $("files").addEventListener("change", e => { addFiles(e.target.files); e.target.
 $("drop").addEventListener("drop", e => addFiles(e.dataTransfer.files));
 
 async function prepare(file) {
+  // HEIC/HEIF sobe original, sem converter no celular: a conversão para
+  // JPG é feita no servidor logo após o envio. Converter no navegador
+  // travava em iPhone e fazia o cliente desistir.
   if (/\.hei[cf]$/i.test(file.name) || /hei[cf]/i.test(file.type)) {
-    try {
-      const converted = await Promise.race([
-        heic2any({ blob: file, toType: "image/jpeg", quality: 0.9 }),
-        new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 25000))
-      ]);
-      return { blob: Array.isArray(converted) ? converted[0] : converted, extension: "jpg", type: "image/jpeg" };
-    } catch {
-      // Alguns celulares travam na conversão. Envia o HEIC original;
-      // a conversão é feita depois, na hora de usar a foto.
-      return { blob: file, extension: "heic", type: "application/octet-stream" };
-    }
+    return { blob: file, extension: "heic", type: "image/heic" };
   }
   const extension = (file.name.split(".").pop() || "jpg").toLowerCase();
   const type = file.type || (extension === "mp4" ? "video/mp4" : extension === "mov" ? "video/quicktime" : "image/jpeg");
@@ -180,7 +172,7 @@ $("send").addEventListener("click", async () => {
   for (const item of items) {
     try {
       const isHeic = /\.hei[cf]$/i.test(item.file.name);
-      $("status").textContent = (isHeic ? "Convertendo e enviando " : "Enviando ") + item.file.name + " (" + (done + failures.length + 1) + " de " + items.length + ")...";
+      $("status").textContent = "Enviando " + item.file.name + " (" + (done + failures.length + 1) + " de " + items.length + ")...";
       const prepared = await prepare(item.file);
       const res = await fetch("/api/media", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "sign-upload", token, comment: item.comment, extension: prepared.extension }) });
       const data = await res.json().catch(() => ({}));
@@ -192,6 +184,10 @@ $("send").addEventListener("click", async () => {
         up = await fetch(data.uploadUrl, { method: "PUT", headers: { "Content-Type": prepared.type, "x-upsert": "true" }, body: prepared.blob, signal: controller.signal });
       } finally { clearTimeout(timer); }
       if (!up.ok) throw new Error("Falha ao enviar " + item.file.name + ".");
+      if (prepared.extension === "heic" && data.path) {
+        $("status").textContent = "Finalizando " + item.file.name + "...";
+        await fetch("/api/media", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "convert-uploaded", token, path: data.path }) }).catch(() => {});
+      }
       done++;
     } catch (error) {
       failures.push(item.file.name + ": " + (error.name === "AbortError" ? "tempo esgotado, confira a internet e tente de novo" : error.message));

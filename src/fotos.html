@@ -70,7 +70,8 @@ async function loadPhotos() {
   $("status").textContent = "Carregando fotos...";
   const data = await api("/api/media", { action: "list", locationName: loc.name });
   photos = data.photos || [];
-  $("status").textContent = photos.length + " arquivo(s) nesta ficha." + (data.removedExpired ? " " + data.removedExpired + " expirada(s) removida(s)." : "");
+  $("status").textContent = photos.length + " arquivo(s) nesta ficha." + (data.removedExpired ? " " + data.removedExpired + " expirada(s) removida(s)." : "") + (data.pendingConversion ? " Convertendo " + data.pendingConversion + " foto(s) HEIC..." : "");
+  if (data.pendingConversion) setTimeout(loadPhotos, 1500);
   $("grid").innerHTML = "";
   photos.forEach((photo, index) => {
     const card = document.createElement("div"); card.className = "photo";

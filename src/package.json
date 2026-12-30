@@ -1,0 +1,8 @@
+{
+  "name": "rsa-avaliacoes-google",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "heic-convert": "^2.1.0"
+  }
+}

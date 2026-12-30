@@ -60,14 +60,14 @@ function r2PresignedPutUrl(cfg, key, expiresSeconds = 3600) {
   return "https://" + cfg.host + canonicalUri + "?" + params.toString() + "&X-Amz-Signature=" + signature;
 }
 // Requisição assinada (SigV4 por cabeçalho) para listar/excluir no servidor.
-async function r2Request(cfg, method, key, query = {}) {
+async function r2Request(cfg, method, key, query = {}, body = null, contentType = "") {
   const now = new Date();
   const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
   const dateStamp = amzDate.slice(0, 8);
   const scope = dateStamp + "/auto/s3/aws4_request";
   const canonicalUri = "/" + cfg.bucket + (key ? "/" + encodeKey(key) : "");
   const qs = new URLSearchParams(Object.entries(query).sort(([a],[b])=>a.localeCompare(b))).toString();
-  const payloadHash = sha256Hex("");
+  const payloadHash = sha256Hex(body || "");
   const canonicalHeaders = "host:" + cfg.host + "\nx-amz-content-sha256:" + payloadHash + "\nx-amz-date:" + amzDate + "\n";
   const signedHeaders = "host;x-amz-content-sha256;x-amz-date";
   const canonicalRequest = [method, canonicalUri, qs, canonicalHeaders, signedHeaders, payloadHash].join("\n");
@@ -76,10 +76,12 @@ async function r2Request(cfg, method, key, query = {}) {
   const response = await fetch("https://" + cfg.host + canonicalUri + (qs ? "?" + qs : ""), {
     method,
     headers: {
+      ...(contentType ? { "Content-Type": contentType } : {}),
       Authorization: "AWS4-HMAC-SHA256 Credential=" + cfg.accessKeyId + "/" + scope + ", SignedHeaders=" + signedHeaders + ", Signature=" + signature,
       "x-amz-content-sha256": payloadHash,
       "x-amz-date": amzDate
     },
+    ...(body ? { body } : {}),
     cache: "no-store"
   });
   const text = await response.text().catch(() => "");
@@ -137,6 +139,7 @@ async function storageRequest(path, options = {}) {
   const response = await fetch(supabaseBase() + "/storage/v1/" + path, {
     ...options,
     headers: {
+      ...(contentType ? { "Content-Type": contentType } : {}),
       Authorization: "Bearer " + serviceKey(),
       apikey: serviceKey(),
       "Content-Type": "application/json",
@@ -346,4 +349,31 @@ export async function cleanupOldVideos(prefix) {
   const old = videos.filter((video) => new Date(video.createdAt).getTime() < limit);
   if (old.length) await deleteVideos(old.map((video) => video.path));
   return old.length;
+}
+
+
+// ---------------------------------------------------------------------------
+// Conversão HEIC -> JPG no servidor. O cliente envia o HEIC original do
+// iPhone sem converter no navegador (travava); aqui baixa do R2, converte
+// com heic-convert (libheif em WASM, roda em serverless) e grava o JPG no
+// lugar, apagando o original. Chamado logo após o envio e, como reserva,
+// na listagem da Central para HEIC que tenha ficado sem converter.
+// ---------------------------------------------------------------------------
+export function isHeicName(name) {
+  return /\.hei[cf]$/i.test(String(name || ""));
+}
+export async function convertHeicPhoto(path) {
+  const cfg = r2Config();
+  if (!cfg) throw new Error("Armazenamento R2 não configurado para converter HEIC.");
+  const key = String(path || "").replace(/^r2:/, "");
+  if (!isHeicName(key) || key.includes("..")) throw new Error("Arquivo HEIC inválido.");
+  const source = await fetch(cfg.publicBase + "/" + encodeKey(key), { cache: "no-store" });
+  if (!source.ok) throw new Error("Não foi possível baixar a foto HEIC para converter.");
+  const buffer = Buffer.from(await source.arrayBuffer());
+  const heicConvert = (await import("heic-convert")).default;
+  const jpeg = await heicConvert({ buffer, format: "JPEG", quality: 0.9 });
+  const jpgKey = key.replace(/\.hei[cf]$/i, ".jpg");
+  await r2Request(cfg, "PUT", jpgKey, {}, Buffer.from(jpeg), "image/jpeg");
+  await r2Request(cfg, "DELETE", key).catch(() => {});
+  return { name: jpgKey.split("/").pop(), path: "r2:" + jpgKey, url: cfg.publicBase + "/" + encodeKey(jpgKey), storage: "r2", kind: "photo" };
 }
