@@ -79,9 +79,9 @@ button.send:disabled{background:#cbd5e1;cursor:not-allowed}
         <strong>Clique para escolher ou arraste aqui</strong>
         <small>Foto: até 15 MB · Vídeo: até 30 segundos e no máximo 75 MB</small>
         <small>JPG, PNG, WEBP, HEIC, HEIF, MP4 ou MOV · você pode selecionar vários arquivos</small>
-        <small>No iPhone, foto HEIF pode ser entregue já em JPG pelo próprio aparelho</small>
+        <small>Foto HEIC/HEIF do iPhone é aceita e convertida após o envio</small>
       </div>
-      <input type="file" id="files" accept="image/*,video/mp4,video/quicktime,.heic,.heif,.mp4,.mov" multiple hidden>
+      <input type="file" id="files" accept="image/*,video/*" multiple hidden>
       <div class="preparing" id="preparing" role="status" aria-live="polite">
         <div class="prep-card">
           <div class="spinner" aria-hidden="true"></div>
@@ -214,11 +214,15 @@ async function fillPreview(entry) {
     entry.thumb.textContent = "";
     entry.thumb.appendChild(canvas);
   } catch {
+    // Sem decode em tamanho cheio: a imagem entra com decoding async e o
+    // tamanho e controlado pelo CSS (.thumb img), sem travar a tela.
+    if (entry.removed || !entry.row.isConnected) return;
     const img = document.createElement("img");
     img.decoding = "async";
-    img.src = URL.createObjectURL(file);
-    try { await img.decode(); } catch {}
-    if (entry.removed || !entry.row.isConnected) return;
+    img.alt = "";
+    const url = URL.createObjectURL(file);
+    img.onload = img.onerror = () => URL.revokeObjectURL(url);
+    img.src = url;
     entry.thumb.textContent = "";
     entry.thumb.appendChild(img);
   }
@@ -241,11 +245,20 @@ async function runPreviews() {
 function videoDuration(file) {
   return new Promise(resolve => {
     const video = document.createElement("video");
+    const url = URL.createObjectURL(file);
+    let settled = false;
+    const finish = value => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      URL.revokeObjectURL(url);
+      resolve(value || 0);
+    };
+    const timer = setTimeout(() => finish(0), 3000);
     video.preload = "metadata";
-    video.onloadedmetadata = () => { URL.revokeObjectURL(video.src); resolve(video.duration || 0); };
-    video.onerror = () => resolve(0);
-    setTimeout(() => resolve(0), 6000);
-    video.src = URL.createObjectURL(file);
+    video.onloadedmetadata = () => finish(video.duration || 0);
+    video.onerror = () => finish(0);
+    video.src = url;
   });
 }
 async function addFiles(fileList) {
@@ -256,7 +269,7 @@ async function addFiles(fileList) {
   preparing++;
   const problems = [];
   // Sobreposicao visivel antes de qualquer processamento pesado, e ela
-  // continua ate a lista estar montada com as previas.
+  // continua ate a lista estar validada (previas ficam em segundo plano).
   showPreparing("Preparando seus arquivos, aguarde...", 0, files.length);
   updateCount();
   await nextPaint();
@@ -264,58 +277,70 @@ async function addFiles(fileList) {
   const entries = files.map(file => ({ id: nextId++, file, comment: "", removed: false }));
   entries.forEach(appendRow);
   await nextPaint();
-  // Fotos primeiro: a leitura da duração do vídeo não segura o resto.
-  const ordered = [...entries.filter(e => !isVideoFile(e.file)), ...entries.filter(e => isVideoFile(e.file))];
+  // Validacao de formato continua aqui no JavaScript (o accept amplo
+  // evita o iPhone converter HEIC/HEIF antes de entregar; o servidor
+  // converte depois). Recusado fica na lista com o motivo.
+  const videoJobs = [];
   let done = 0;
-  for (const entry of ordered) {
+  for (const entry of entries) {
     const file = entry.file;
     const isVideo = isVideoFile(file);
-    const isPhoto = file.type.startsWith("image/") || /\.(hei[cf]|jpe?g|png|webp|gif|bmp|avif)$/i.test(file.name);
+    const isPhoto = /\.(hei[cf]|jpe?g|png|webp|gif|bmp|avif)$/i.test(file.name)
+      || /^image\/(jpeg|png|webp|gif|bmp|avif|hei[cf])$/i.test(file.type);
+    const isAcceptedVideo = /\.(mp4|mov)$/i.test(file.name)
+      || /^video\/(mp4|quicktime)$/i.test(file.type);
     let problem = "";
-    let duration = 0;
-    if (isVideo) {
-      if (file.size > 75 * 1024 * 1024) problem = "passa de 75 MB";
-      else {
-        showPreparing("Verificando o vídeo " + file.name + "...", done, files.length);
-        await nextPaint();
-        duration = await videoDuration(file);
-        if (duration > 30.5) problem = "tem " + Math.round(duration) + " segundos, o limite é 30";
-      }
-    } else if (!isPhoto || file.size > 15 * 1024 * 1024) {
-      problem = "não é foto de até 15 MB nem vídeo de até 30 segundos e 75 MB";
+    if (isVideo && !isAcceptedVideo) {
+      problem = "formato de vídeo não aceito, envie MP4 ou MOV";
+    } else if (isVideo && file.size > 75 * 1024 * 1024) {
+      problem = "passa de 75 MB";
+    } else if (!isVideo && !isPhoto) {
+      problem = "formato não aceito, envie JPG, PNG, WEBP, HEIC, HEIF, MP4 ou MOV";
+    } else if (!isVideo && file.size > 15 * 1024 * 1024) {
+      problem = "passa de 15 MB";
     }
-    if (!entry.removed) {
-      if (problem) {
-        entry.row.classList.add("rejected");
-        entry.thumb.textContent = "!";
-        entry.meta.textContent = "Não aceito: " + problem + ".";
-        problems.push(file.name + " " + problem);
-      } else {
-        items.push(entry);
-        items.sort((a, b) => a.id - b.id);
-        entry.meta.textContent = formatLabel(file) + " · " + sizeLabel(file)
-          + (isVideo && duration ? " · " + Math.round(duration) + "s" : "")
-          + (isHeicFile(file) ? " · converte após o envio" : "");
-        entry.previewDone = new Promise(resolve => previewQueue.push({ entry, onDone: resolve }));
-      }
+    entry.problem = problem;
+    if (!problem && isVideo) videoJobs.push(entry);
+    if (!problem && !isVideo && !entry.removed) {
+      items.push(entry);
+      entry.meta.textContent = formatLabel(file) + " \u00b7 " + sizeLabel(file)
+        + (isHeicFile(file) ? " \u00b7 converte após o envio" : "");
+      entry.previewDone = new Promise(resolve => previewQueue.push({ entry, onDone: resolve }));
     }
     done++;
     showPreparing("Preparando seus arquivos, aguarde...", done, files.length);
-    updateCount();
     await yieldUI();
   }
-  // Lista montada; o aguarde continua enquanto as previas preenchem,
-  // que era o trecho em que a tela parecia travada sem animacao.
-  const accepted = entries.filter(e => e.previewDone && !e.removed);
-  if (accepted.length) {
-    let previewsDone = 0;
-    showPreparing("Preparando as prévias, aguarde...", 0, accepted.length);
-    runPreviews();
-    await Promise.all(accepted.map(e => e.previewDone.then(() => {
-      previewsDone++;
-      showPreparing("Preparando as prévias, aguarde...", previewsDone, accepted.length);
-    })));
+  // Duracao de todos os videos em paralelo (timeout curto por video),
+  // sem somar a espera um atras do outro.
+  if (videoJobs.length) {
+    showPreparing("Verificando os vídeos, aguarde...", done, files.length);
+    await nextPaint();
+    const durations = await Promise.all(videoJobs.map(e => videoDuration(e.file)));
+    videoJobs.forEach((entry, i) => {
+      const duration = durations[i];
+      if (duration > 30.5) {
+        entry.problem = "tem " + Math.round(duration) + " segundos, o limite é 30";
+      } else if (!entry.removed) {
+        items.push(entry);
+        entry.meta.textContent = formatLabel(entry.file) + " \u00b7 " + sizeLabel(entry.file)
+          + (duration ? " \u00b7 " + Math.round(duration) + "s" : "");
+        entry.previewDone = new Promise(resolve => previewQueue.push({ entry, onDone: resolve }));
+      }
+    });
+    items.sort((a, b) => a.id - b.id);
   }
+  for (const entry of entries) {
+    if (entry.problem && !entry.removed) {
+      entry.row.classList.add("rejected");
+      entry.thumb.textContent = "!";
+      entry.meta.textContent = "Não aceito: " + entry.problem + ".";
+      problems.push(entry.file.name + " " + entry.problem);
+    }
+  }
+  // Lista validada: o aguarde sai e o Enviar libera ja. As previas
+  // preenchem depois, em segundo plano, sem bloquear nada.
+  runPreviews();
   $("status").innerHTML = problems.length ? '<span class="err">Não aceito: ' + problems.join("; ") + ".</span>" : "";
   await nextPaint();
   preparing--;
