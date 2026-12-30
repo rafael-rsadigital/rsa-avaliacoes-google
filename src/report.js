@@ -4,19 +4,19 @@
   }[char]));
   const number = (value) => value == null ? "—" : Number(value).toLocaleString("pt-BR");
   const date = (value) => value ? new Date(value + "T12:00:00").toLocaleDateString("pt-BR") : "—";
-  const delta = (item) => {
+  const delta = (item, comparisonType) => {
     if (!item || item.changePercent == null) return '<span class="rsa-report-delta is-neutral">sem comparação</span>';
     const value = item.changePercent;
     const sign = value > 0 ? "+" : "";
     const cls = value > 0 ? "is-up" : value < 0 ? "is-down" : "is-neutral";
     const arrow = value > 0 ? "▲" : value < 0 ? "▼" : "●";
-    return `<span class="rsa-report-delta ${cls}">${arrow} ${sign}${value.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% vs. período anterior</span>`;
+    return `<span class="rsa-report-delta ${cls}">${arrow} ${sign}${value.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}% vs. ${comparisonType === "year-over-year" ? "mesmo período do ano anterior" : "período anterior"}</span>`;
   };
-  const card = (label, item, note) => `
+  const card = (label, item, note, comparisonType) => `
     <article class="rsa-report-card">
       <span>${esc(label)}</span>
       <strong>${number(item?.value)}</strong>
-      ${delta(item)}
+      ${delta(item, comparisonType)}
       ${note ? `<small>${esc(note)}</small>` : ""}
     </article>`;
 
@@ -50,7 +50,9 @@
           <div class="rsa-report-period">
             <span>Período analisado</span>
             <strong>${date(period.startDate)} a ${date(period.endDate)}</strong>
-            <small>${number(period.days)} dias · comparação com ${date(period.previousStartDate)} a ${date(period.previousEndDate)}</small>
+            <small>${number(period.days)} dias · ${period.comparisonType === "year-over-year"
+              ? `comparado ao mesmo período do ano anterior (${date(period.comparisonStartDate || period.previousStartDate)} a ${date(period.comparisonEndDate || period.previousEndDate)})`
+              : `sem dados do ano anterior, comparado ao período anterior (${date(period.comparisonStartDate || period.previousStartDate)} a ${date(period.comparisonEndDate || period.previousEndDate)})`}</small>
             ${generated ? `<small>Gerado em ${esc(generated)}</small>` : ""}
           </div>
         </header>
@@ -60,12 +62,12 @@
         <section>
           <h3>Resumo do período</h3>
           <div class="rsa-report-grid">
-            ${card("Visualizações na Pesquisa e no Maps", summary.impressions)}
-            ${card("Interações totais", summary.interactions, "Site, ligações, rotas e mensagens")}
-            ${card("Cliques no site", summary.websiteClicks)}
-            ${card("Cliques para ligar", summary.calls)}
-            ${card("Solicitações de rota", summary.directions)}
-            ${card("Cliques em mensagens", summary.messages)}
+            ${card("Visualizações na Pesquisa e no Maps", summary.impressions, "", period.comparisonType)}
+            ${card("Interações totais", summary.interactions, "Site, ligações, rotas e mensagens", period.comparisonType)}
+            ${card("Cliques no site", summary.websiteClicks, "", period.comparisonType)}
+            ${card("Cliques para ligar", summary.calls, "", period.comparisonType)}
+            ${card("Solicitações de rota", summary.directions, "", period.comparisonType)}
+            ${card("Cliques em mensagens", summary.messages, "", period.comparisonType)}
           </div>
         </section>
 

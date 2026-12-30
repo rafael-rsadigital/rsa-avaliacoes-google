@@ -371,7 +371,7 @@
           '<article class="dash-card"><strong>' + fmt(summary.calls) + '</strong><span>Ligações</span></article>' +
           '<article class="dash-card"><strong>' + fmt(summary.directions) + '</strong><span>Rotas</span></article>' +
           '<article class="dash-card"><strong>' + fmt(summary.messages) + '</strong><span>Mensagens</span></article></div>' +
-          '<p class="cutoff-msg">Comparado aos 30 dias anteriores. Busca: ' + (breakdown.search?.toLocaleString("pt-BR") ?? "—") +
+          '<p class="cutoff-msg">' + (report.period?.comparisonType === "year-over-year" ? "Comparado ao mesmo período do ano anterior. " : "Sem dados do ano anterior: comparado ao período anterior. ") + 'Busca: ' + (breakdown.search?.toLocaleString("pt-BR") ?? "—") +
           ' · Maps: ' + (breakdown.maps?.toLocaleString("pt-BR") ?? "—") +
           ' · Celular: ' + (breakdown.mobile?.toLocaleString("pt-BR") ?? "—") +
           ' · Computador: ' + (breakdown.desktop?.toLocaleString("pt-BR") ?? "—") + '.</p>' +

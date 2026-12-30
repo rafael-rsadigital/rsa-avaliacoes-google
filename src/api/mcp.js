@@ -233,7 +233,7 @@ const TOOLS = [
   },
   {
     name: "get_performance_report",
-    description: "Lê o relatório de desempenho de uma ficha no Perfil da Empresa: visualizações, interações, comparação com o período anterior, palavras-chave mensais e resumo de avaliações. Somente leitura.",
+    description: "Lê o relatório de desempenho de uma ficha no Perfil da Empresa: visualizações, interações, comparação com o mesmo período do ano anterior (ou período anterior, se não houver dado do ano passado), palavras-chave mensais e resumo de avaliações. Somente leitura.",
     inputSchema: {
       type: "object",
       properties: {

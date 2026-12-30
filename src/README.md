@@ -41,7 +41,7 @@ A central web também permite publicar imagens usando links públicos HTTPS, sem
 - `list_locations`: lista fichas de todas as contas ou de uma conta específica.
 - `list_unanswered_reviews`: consulta avaliações pendentes em todas as contas ou em uma conta/ficha específica.
 - `publish_replies`: publica um lote de até 25 respostas, selecionando a conta indicada em cada item, revalidando cada avaliação e pulando as que já receberam resposta.
-- `get_performance_report`: lê o relatório de desempenho de uma ficha, com visualizações, interações, comparação com o período anterior, palavras-chave mensais e resumo de avaliações.
+- `get_performance_report`: lê o relatório de desempenho de uma ficha, com visualizações, interações, comparação com o mesmo período do ano anterior (ou período anterior, se não houver dado do ano passado), palavras-chave mensais e resumo de avaliações.
 - `list_proposals`, `get_proposal` e `get_proposal_templates`: leem as propostas comerciais salvas, uma proposta completa e o modelo reutilizável.
 - `save_proposal`: cria um rascunho de proposta ou atualiza o conteúdo inteiro de uma existente. Não gera link do cliente nem envia nada; o link continua sendo copiado na Central.
 - `sign_proposal_upload`: gera URL assinada para enviar imagem ou vídeo de proposta e retorna a URL pública final.
@@ -49,7 +49,7 @@ A central web também permite publicar imagens usando links públicos HTTPS, sem
 
 ## Relatório de desempenho por empresa
 
-Na Central, a tela Relatórios gera o relatório de uma empresa por vez usando o login salvo: métricas da Business Profile Performance API, gráfico diário, comparação com o período anterior, palavras-chave mensais e avaliações do período. Ao gerar, a Central cria um link assinado do cliente válido por 30 dias, restrito àquela empresa e período, e uma versão de impressão para salvar em PDF. A leitura pública usa a função existente `/api/google/admin`, sem criar nova Serverless Function.
+Na Central, a tela Relatórios gera o relatório de uma empresa por vez usando o login salvo: métricas da Business Profile Performance API, gráfico diário, comparação com o mesmo período do ano anterior (ou período anterior, se não houver dado do ano passado), palavras-chave mensais e avaliações do período. Ao gerar, a Central cria um link assinado do cliente válido por 30 dias, restrito àquela empresa e período, e uma versão de impressão para salvar em PDF. A leitura pública usa a função existente `/api/google/admin`, sem criar nova Serverless Function.
 
 A ferramenta de publicação deve ser chamada somente depois da aprovação explícita do usuário sobre o conteúdo do lote.
 

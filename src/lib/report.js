@@ -37,6 +37,16 @@ function addDays(iso, days) {
   date.setUTCDate(date.getUTCDate() + days);
   return dateToIso(date);
 }
+function subtractYear(iso) {
+  const [year, month, day] = iso.split("-").map(Number);
+  // 29/02 não existe no ano anterior: usa 28/02.
+  const safeDay = month === 2 && day === 29 ? 28 : day;
+  return [year - 1, String(month).padStart(2, "0"), String(safeDay).padStart(2, "0")].join("-");
+}
+function hasRealData(metrics) {
+  if (metrics.some((metric) => metric.error)) return false;
+  return metrics.some((metric) => metric.values.some((item) => Number(item.value || 0) > 0));
+}
 function daysBetween(startDate, endDate) {
   return Math.round((Date.parse(endDate + "T00:00:00Z") - Date.parse(startDate + "T00:00:00Z")) / 86400000) + 1;
 }
@@ -214,14 +224,14 @@ async function buildReport(input) {
     error.status = 400;
     throw error;
   }
-  const previousEndDate = addDays(startDate, -1);
-  const previousStartDate = addDays(previousEndDate, -(days - 1));
+  const yearAgoStartDate = subtractYear(startDate);
+  const yearAgoEndDate = subtractYear(endDate);
   const token = await getGoogleAccessToken(accountKey);
 
-  const [business, currentMetrics, previousMetrics, keywordResult, reviewsResult] = await Promise.all([
+  const [business, currentMetrics, yearAgoMetrics, keywordResult, reviewsResult] = await Promise.all([
     fetchBusiness(token, locationId, input),
     fetchPerformanceMetrics(token, locationId, startDate, endDate),
-    fetchPerformanceMetrics(token, locationId, previousStartDate, previousEndDate),
+    fetchPerformanceMetrics(token, locationId, yearAgoStartDate, yearAgoEndDate),
     fetchSearchKeywords(token, locationId, startDate, endDate),
     (async () => {
       try {
@@ -233,6 +243,19 @@ async function buildReport(input) {
     })()
   ]);
 
+  // Comparação preferida: mesmo período do ano anterior. Ficha nova ou sem
+  // dado naquele período (vazio, zerado ou erro) cai para o período
+  // imediatamente anterior, com o mesmo número de dias.
+  let comparisonType = "year-over-year";
+  let comparisonStartDate = yearAgoStartDate;
+  let comparisonEndDate = yearAgoEndDate;
+  let previousMetrics = yearAgoMetrics;
+  if (!hasRealData(yearAgoMetrics)) {
+    comparisonType = "previous-period";
+    comparisonEndDate = addDays(startDate, -1);
+    comparisonStartDate = addDays(comparisonEndDate, -(days - 1));
+    previousMetrics = await fetchPerformanceMetrics(token, locationId, comparisonStartDate, comparisonEndDate);
+  }
   const current = metricMap(currentMetrics);
   const previous = metricMap(previousMetrics);
   const warnings = [];
@@ -242,7 +265,7 @@ async function buildReport(input) {
     warnings.push(failedCurrent.length + " de " + currentMetrics.length + " métricas não retornaram no período. Os totais afetados aparecem como indisponíveis, sem estimativa.");
   }
   if (failedPrevious.length) {
-    warnings.push("A comparação com o período anterior ficou parcial porque " + failedPrevious.length + " métrica(s) não retornaram.");
+    warnings.push("A comparação ficou parcial porque " + failedPrevious.length + " métrica(s) do período de comparação não retornaram.");
   }
   if (keywordResult.error) warnings.push("Palavras-chave indisponíveis neste momento: " + keywordResult.error);
   if (reviewsResult.error) warnings.push("Resumo de avaliações indisponível neste momento: " + reviewsResult.error);
@@ -273,7 +296,10 @@ async function buildReport(input) {
   return {
     generatedAt: new Date().toISOString(),
     business,
-    period: { startDate, endDate, days, previousStartDate, previousEndDate },
+    period: {
+      startDate, endDate, days, comparisonType, comparisonStartDate, comparisonEndDate,
+      previousStartDate: comparisonStartDate, previousEndDate: comparisonEndDate
+    },
     summary: {
       impressions: comparison(impressions, previousImpressions),
       interactions: comparison(interactions, previousInteractions),
@@ -309,7 +335,7 @@ async function buildReport(input) {
 }
 
 export async function buildPerformanceReport(input) {
-  const key = [input.accountKey, normalizeLocationId(input.locationId || input.locationName), input.startDate, input.endDate].join("|");
+  const key = ["yoy-v2", input.accountKey, normalizeLocationId(input.locationId || input.locationName), input.startDate, input.endDate].join("|");
   const cached = cache.get(key);
   if (cached && Date.now() - cached.at < CACHE_MS) return cached.report;
   const report = await buildReport(input);
