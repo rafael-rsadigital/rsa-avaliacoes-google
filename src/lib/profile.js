@@ -31,7 +31,17 @@ async function googleRequest(url, token, options = {}) {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const message = data.error?.message || data.message || ("Erro na API Google (" + response.status + ").");
+    let message = data.error?.message || data.message || ("Erro na API Google (" + response.status + ").");
+    const disabled = /([a-z]+\.googleapis\.com) has not been used|SERVICE_DISABLED/i.exec(message);
+    if (disabled) {
+      const names = {
+        "mybusinessplaceactions.googleapis.com": "Botões de ação (Place Actions)",
+        "mybusinessverifications.googleapis.com": "Verificação (Verifications)",
+        "mybusinessnotifications.googleapis.com": "Alertas em tempo real (Notifications)"
+      };
+      message = "A API de " + (names[disabled[1]] || disabled[1]) +
+        " ainda não está habilitada no projeto Google da RSA. Habilite no Google Cloud e tente de novo em alguns minutos.";
+    }
     const error = new Error(message);
     error.status = response.status;
     throw error;
@@ -219,7 +229,27 @@ export async function getGoogleLocationAttributes(token, locationName) {
   availableUrl.searchParams.set("languageCode", "pt-BR");
   availableUrl.searchParams.set("pageSize", "200");
   const [available, current] = await Promise.all([
-    googleRequest(availableUrl, token).catch((error) => ({ attributeMetadata: [], error: error.message })),
+    (async () => {
+      try {
+        return await googleRequest(availableUrl, token);
+      } catch (firstError) {
+        // Algumas fichas recusam a lista por parent; a categoria principal
+        // devolve os mesmos atributos disponíveis.
+        try {
+          const fields = await getGoogleLocationFields(token, locationName);
+          const category = fields.categories?.primaryCategory?.name || "";
+          if (!category) throw firstError;
+          const byCategory = new URL(BUSINESS_INFO_API + "/attributes");
+          byCategory.searchParams.set("categoryName", category.replace(/^categories\//, ""));
+          byCategory.searchParams.set("regionCode", "BR");
+          byCategory.searchParams.set("languageCode", "pt-BR");
+          byCategory.searchParams.set("pageSize", "200");
+          return await googleRequest(byCategory, token);
+        } catch {
+          return { attributeMetadata: [], error: firstError.message };
+        }
+      }
+    })(),
     googleRequest(BUSINESS_INFO_API + "/" + locationId + "/attributes", token)
       .catch((error) => ({ attributes: [], error: error.message }))
   ]);
@@ -269,10 +299,10 @@ function normalizeAttribute(item, index) {
   }
   // Valor simples vindo da tela: true/false, texto ou lista de opções.
   if (item.value !== undefined && !attribute.values && !attribute.uriValues && !attribute.repeatedEnumValue) {
-    if (typeof item.value === "boolean") attribute.values = [{ boolValue: item.value }];
+    if (typeof item.value === "boolean") attribute.values = [item.value];
     else if (Array.isArray(item.value)) attribute.repeatedEnumValue = { setValues: item.value.map(String), unsetValues: [] };
     else if (typeof item.value === "string" && validHttpsUrl(item.value)) attribute.uriValues = [item.value];
-    else if (typeof item.value === "string" && item.value) attribute.values = [{ enumValue: item.value }];
+    else if (typeof item.value === "string" && item.value) attribute.values = [item.value];
   }
   return attribute;
 }
@@ -437,7 +467,7 @@ export async function getGoogleLocationVerification(token, locationName) {
       .catch((error) => ({ verifications: [], error: error.message }))
   ]);
   return {
-    hasVoiceOfMerchant: Boolean(state.hasVoiceOfMerchant),
+    hasVoiceOfMerchant: state.error ? null : Boolean(state.hasVoiceOfMerchant),
     state: state.error ? null : state,
     ...(state.error ? { stateError: state.error } : {}),
     options: options.options || [],
