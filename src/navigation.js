@@ -1995,23 +1995,18 @@
     const title = document.createElement("h2");
     title.textContent = "Contas Google conectadas";
     const description = document.createElement("p");
-    description.textContent = "A chave de configuração autoriza esta consulta administrativa. Ela é enviada somente ao servidor e não fica salva no navegador.";
+    description.textContent = "Contas autorizadas e fichas acessíveis por cada uma. Para conectar uma conta nova, use o botão abaixo.";
     copy.append(kicker, title, description);
     heading.append(copy);
     section.append(heading);
 
     const form = document.createElement("div");
     form.className = "accounts-access";
-    const key = document.createElement("input");
-    key.type = "password";
-    key.autocomplete = "current-password";
-    key.placeholder = "Chave de configuração (GOOGLE_CONNECT_SECRET)";
-    key.setAttribute("aria-label", "Chave de configuração Google");
     const refresh = document.createElement("button");
     refresh.type = "button";
     refresh.className = "btn primary";
-    refresh.textContent = "Consultar contas";
-    form.append(key, refresh);
+    refresh.textContent = "Atualizar";
+    form.append(refresh);
     section.append(form);
 
     const message = document.createElement("div");
@@ -2038,13 +2033,6 @@
     let busy = false;
 
     async function load() {
-      const secret = key.value.trim();
-      if (!secret) {
-        message.className = "accounts-message is-error";
-        message.textContent = "Informe a chave de configuração para consultar as contas.";
-        key.focus();
-        return;
-      }
       if (busy) return;
       busy = true;
       refresh.disabled = true;
@@ -2056,12 +2044,10 @@
         const response = await fetch("/api/google/admin", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ key: secret, action: "accounts" })
+          body: JSON.stringify({ action: "accounts" })
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.message || "Não foi possível consultar as contas.");
-        adminAccessKey = secret;
-        window.rsaAdminAccessKey = secret;
         const accounts = data.accounts || [];
         const allLocations = accounts.filter(item => item.status === "connected").flatMap(account =>
           (account.locations || []).map(location => ({
@@ -2128,12 +2114,12 @@
       } finally {
         busy = false;
         refresh.disabled = false;
-        refresh.textContent = "Consultar contas";
+        refresh.textContent = "Atualizar";
       }
     }
     refresh.addEventListener("click", load);
-    key.addEventListener("keydown", event => { if (event.key === "Enter") load(); });
     placeholder.append(section);
+    load();
   }
 
   const refreshReviewsButton = document.getElementById("refreshBtn");

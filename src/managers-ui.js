@@ -204,8 +204,10 @@
     };
     if (session.actor === "owner") addButton("Gestores", renderGestores);
     if (session.actor === "manager") {
-      // Gestor nao ve criar/reivindicar nem contas do Rafael.
-      nav.querySelectorAll('[data-view="claim"],[data-view="create"]').forEach((el) => el.remove());
+      // Gestor nao ve criar/reivindicar nem Contas Google: conecta a conta
+      // e gerencia as fichas em Meu plano e fichas.
+      nav.querySelectorAll('[data-view="claim"],[data-view="create"],[data-view="accounts"]').forEach((el) => el.remove());
+      document.querySelectorAll('[data-go="accounts"]').forEach((el) => el.remove());
       const foot = document.querySelector(".app-sidebar-foot");
       if (foot && session.manager) {
         const q = session.manager.quota || {};
