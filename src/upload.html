@@ -155,7 +155,10 @@ $("drop").addEventListener("drop", e => addFiles(e.dataTransfer.files));
 
 async function prepare(file) {
   if (/\.hei[cf]$/i.test(file.name) || /hei[cf]/i.test(file.type)) {
-    const converted = await heic2any({ blob: file, toType: "image/jpeg", quality: 0.9 });
+    const converted = await Promise.race([
+      heic2any({ blob: file, toType: "image/jpeg", quality: 0.9 }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("A conversão da foto " + file.name + " demorou demais. Tente enviar essa foto separada.")), 45000))
+    ]);
     return { blob: Array.isArray(converted) ? converted[0] : converted, extension: "jpg", type: "image/jpeg" };
   }
   const extension = (file.name.split(".").pop() || "jpg").toLowerCase();
@@ -167,23 +170,34 @@ $("send").addEventListener("click", async () => {
   $("send").disabled = true;
   $("progress").style.display = "block";
   let done = 0;
+  const failures = [];
   for (const item of items) {
     try {
-      $("status").textContent = "Enviando arquivo " + (done + 1) + " de " + items.length + "...";
+      const isHeic = /\.hei[cf]$/i.test(item.file.name);
+      $("status").textContent = (isHeic ? "Convertendo e enviando " : "Enviando ") + item.file.name + " (" + (done + failures.length + 1) + " de " + items.length + ")...";
       const prepared = await prepare(item.file);
       const res = await fetch("/api/media", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "sign-upload", token, comment: item.comment, extension: prepared.extension }) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.message || "Falha ao preparar o envio.");
-      const up = await fetch(data.uploadUrl, { method: "PUT", headers: { "Content-Type": prepared.type, "x-upsert": "true" }, body: prepared.blob });
-      if (!up.ok) throw new Error("Falha ao enviar " + item.file.name + ". Tente novamente.");
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 90000);
+      let up;
+      try {
+        up = await fetch(data.uploadUrl, { method: "PUT", headers: { "Content-Type": prepared.type, "x-upsert": "true" }, body: prepared.blob, signal: controller.signal });
+      } finally { clearTimeout(timer); }
+      if (!up.ok) throw new Error("Falha ao enviar " + item.file.name + ".");
       done++;
-      $("progressBar").style.width = Math.round(done / items.length * 100) + "%";
     } catch (error) {
-      $("status").innerHTML = '<span class="err">' + error.message + "</span>";
-      $("send").disabled = false;
-      return;
+      failures.push(item.file.name + ": " + (error.name === "AbortError" ? "tempo esgotado, confira a internet e tente de novo" : error.message));
     }
+    $("progressBar").style.width = Math.round((done + failures.length) / items.length * 100) + "%";
   }
+  if (failures.length && !done) {
+    $("status").innerHTML = '<span class="err">Não foi possível enviar. ' + failures.join(" ") + "</span>";
+    $("send").disabled = false;
+    return;
+  }
+  if (failures.length) alert(done + " arquivo(s) enviado(s). Não foi possível enviar: " + failures.join(" "));
   items = []; render();
   $("formView").style.display = "none";
   $("successView").style.display = "block";
