@@ -853,7 +853,7 @@
         result.querySelector(".send-to-proposal").addEventListener("click", () => {
           const fixes = data.items.filter(i => i.fix).map(i => i.label + ": " + i.fix);
           const insight = summaryText + " " + opportunityText;
-          localStorage.setItem("rsa:analysisForProposal", JSON.stringify({ company: data.title, insightText: insight, opportunitiesText: fixes.join("\n") }));
+          localStorage.setItem("rsa:analysisForProposal", JSON.stringify({ company: data.title, insightText: insight, opportunitiesText: fixes.join("\n"), report: { score: data.score, band: data.band, facts: data.facts, items: data.items, competitorReviews: data.competitorReviews, summaryText, opportunityText } }));
           const sendButton = result.querySelector(".send-to-proposal");
           sendButton.textContent = "Análise enviada. Abra Propostas e clique em Importar análise";
           sendButton.disabled = true;

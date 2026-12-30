@@ -193,3 +193,15 @@ img,video{max-width:100%}
 .proposal-signature{color:#5d6d80;margin-top:0;border-top:1px solid #e6edf4}
 .proposal-signature strong{color:#17263a}
 .proposal-footer{text-align:left}
+
+.proposal-analysis-gauge{text-align:center;margin:18px 0}
+.proposal-analysis-score{font-size:34px;font-weight:800;margin-top:-26px}
+.proposal-analysis-item{margin:12px 0;line-height:1.5}
+.proposal-analysis-bar{height:12px;border-radius:8px;background:linear-gradient(90deg,#fecaca 0 40%,#fde68a 40% 70%,#bbf7d0 70% 100%);position:relative;margin:6px 0}
+.proposal-analysis-bar span{position:absolute;top:-3px;width:4px;height:18px;background:#111827;border-radius:2px}
+.proposal-rival{display:flex;align-items:center;gap:8px;margin:6px 0}
+.proposal-rival.is-target .proposal-rival-name{font-weight:800}
+.proposal-rival-name{flex:0 0 190px;font-size:13px}
+.proposal-rival-track{flex:1;height:16px;background:#e5e7eb;border-radius:4px;overflow:hidden}
+.proposal-rival-track span{display:block;height:100%}
+@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}

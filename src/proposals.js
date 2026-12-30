@@ -462,6 +462,7 @@
             const analysis = JSON.parse(savedAnalysis);
             content.insightText = analysis.insightText || content.insightText;
             content.opportunitiesText = analysis.opportunitiesText || content.opportunitiesText;
+            if (analysis.report) content.analysisReport = analysis.report;
             if (!content.companyName && analysis.company) content.companyName = analysis.company;
             state.dirty = true;
             insightSection.querySelectorAll(".proposal-field").forEach((wrap) => {
