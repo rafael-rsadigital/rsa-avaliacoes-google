@@ -384,7 +384,9 @@ export default async function handler(req, res) {
       const scheduledPosts = posts.filter((post) => post.state === "SCHEDULED");
       reviews.sort((a, b) => String(b.createTime || "").localeCompare(String(a.createTime || "")));
       media.sort(byDateDesc);
-      const lastPostDays = daysSince(livePosts[0]?.createTime);
+      const postDate = (post) => [post?.scheduledTime, post?.createTime].filter(Boolean).sort().pop();
+      livePosts.sort((a, b) => String(postDate(b) || "").localeCompare(String(postDate(a) || "")));
+      const lastPostDays = daysSince(postDate(livePosts[0]));
       const lastMediaDays = daysSince(media[0]?.createTime);
       const items = [];
       const add = (pillar, label, points, max, detail, fix) => items.push({ pillar, label, points: Math.round(points), max, detail, fix: points >= max ? "" : fix });
