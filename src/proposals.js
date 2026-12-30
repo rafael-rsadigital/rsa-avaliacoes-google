@@ -464,7 +464,15 @@
             content.opportunitiesText = analysis.opportunitiesText || content.opportunitiesText;
             if (!content.companyName && analysis.company) content.companyName = analysis.company;
             state.dirty = true;
-            openEditor({ ...state.current, content });
+            insightSection.querySelectorAll(".proposal-field").forEach((wrap) => {
+              const label = wrap.querySelector("label")?.textContent || "";
+              const input = wrap.querySelector("textarea, input");
+              if (!input) return;
+              if (label.includes("Seu insight")) input.value = content.insightText;
+              if (label.includes("Oportunidades")) input.value = content.opportunitiesText;
+            });
+            importButton.textContent = "Análise importada. Revise o texto e salve a proposta";
+            importButton.disabled = true;
           } catch {}
         });
         insightSection.append(importButton);
