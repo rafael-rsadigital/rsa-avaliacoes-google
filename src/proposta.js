@@ -562,7 +562,7 @@
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
           response = await fetch("/api/session?proposal=" + encodeURIComponent(code) + "&token=" + encodeURIComponent(token), {
-            signal: AbortSignal.timeout(12000)
+            cache: "no-store"
           });
           break;
         } catch (error) {
