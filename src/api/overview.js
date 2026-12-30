@@ -359,14 +359,21 @@ export default async function handler(req, res) {
       });
     }
     if (req.body?.action === "audit") {
-      const location = locations.find((item) => item.name === req.body?.locationName);
-      if (!location) return res.status(404).json({ message: "Empresa não encontrada nas contas conectadas." });
-      const token = location.accessToken;
-      const [reviews, posts, media] = await Promise.all([
-        listGoogleReviews(token, location, true, 0).catch(() => []),
-        listGoogleLocalPosts(token, location.name).catch(() => []),
-        listGoogleMedia(token, location.name).catch(() => [])
-      ]);
+      const wantedId = String(req.body?.locationName || "").split("/locations/")[1] || "";
+      const candidates = locations.filter((item) => item.name === req.body?.locationName || (wantedId && item.name.endsWith("/locations/" + wantedId)));
+      if (!candidates.length) return res.status(404).json({ message: "Empresa não encontrada nas contas conectadas." });
+      let location = candidates[0], reviews = [], posts = [], media = [], lastError = null;
+      for (const candidate of candidates) {
+        try {
+          [reviews, posts, media] = await Promise.all([
+            listGoogleReviews(candidate.accessToken, candidate, true, 0),
+            listGoogleLocalPosts(candidate.accessToken, candidate.name).catch(() => []),
+            listGoogleMedia(candidate.accessToken, candidate.name).catch(() => [])
+          ]);
+          location = candidate; lastError = null; break;
+        } catch (error) { lastError = error; }
+      }
+      if (lastError) return res.status(502).json({ message: "Não foi possível ler a ficha no Google agora. Se a conta venceu, reconecte e tente de novo." });
       const stars = { ONE: 1, TWO: 2, THREE: 3, FOUR: 4, FIVE: 5 };
       const rated = reviews.filter((r) => stars[r.starRating]);
       const rating = rated.length ? rated.reduce((sum, r) => sum + stars[r.starRating], 0) / rated.length : null;
