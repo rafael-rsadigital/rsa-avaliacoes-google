@@ -35,13 +35,15 @@ label.title span{color:#4285f4}
 .item.rejected{background:#fef2f2;border-color:#fecaca}
 .item .meta{font-size:12px;color:#7a8a9c;margin-top:2px}
 .item.rejected .meta{color:#b91c1c;font-weight:600}
-.preparing{display:none;align-items:center;gap:12px;background:#eef4ff;border:1px solid #bfdbfe;border-radius:14px;padding:14px;margin-top:14px;color:#12284b;font-weight:700}
+.preparing{display:none;position:fixed;inset:0;z-index:9999;background:rgba(18,40,75,.78);align-items:center;justify-content:center;padding:24px}
 .preparing.show{display:flex}
-.spinner{width:26px;height:26px;flex:none;border-radius:50%;border:3px solid #bfdbfe;border-top-color:#4285f4;animation:spin .8s linear infinite}
+.prep-card{background:#fff;border-radius:22px;padding:34px 28px;max-width:360px;width:100%;text-align:center;box-shadow:0 18px 45px rgba(0,0,0,.3)}
+.spinner{width:64px;height:64px;margin:0 auto 18px;border-radius:50%;border:6px solid #dbeafe;border-top-color:#4285f4;animation:spin .8s linear infinite;will-change:transform}
 @keyframes spin{to{transform:rotate(360deg)}}
-.preparing .prep-text{flex:1;min-width:0}
-.preparing .prep-count{font-size:13px;color:#5b6b7c;font-weight:600;margin-top:2px}
-.prep-track{height:8px;background:#dbeafe;border-radius:99px;overflow:hidden;margin-top:8px}
+.preparing .prep-text{color:#12284b;font-weight:800;font-size:20px;line-height:1.3}
+.preparing .prep-sub{color:#5b6b7c;font-weight:600;font-size:14px;margin-top:8px;line-height:1.4}
+.preparing .prep-count{font-size:14px;color:#5b6b7c;font-weight:700;margin-top:12px;min-height:18px}
+.prep-track{height:10px;background:#dbeafe;border-radius:99px;overflow:hidden;margin-top:10px}
 .prep-bar{height:100%;background:#4285f4;width:0;transition:width .2s}
 .prep-bar.indeterminate{width:40%;animation:slide 1.1s ease-in-out infinite alternate}
 @keyframes slide{from{margin-left:0}to{margin-left:60%}}
@@ -81,9 +83,10 @@ button.send:disabled{background:#cbd5e1;cursor:not-allowed}
       </div>
       <input type="file" id="files" accept="image/*,video/mp4,video/quicktime,.heic,.heif,.mp4,.mov" multiple hidden>
       <div class="preparing" id="preparing" role="status" aria-live="polite">
-        <div class="spinner" aria-hidden="true"></div>
-        <div class="prep-text">
-          <div id="preparingText">Preparando seus arquivos...</div>
+        <div class="prep-card">
+          <div class="spinner" aria-hidden="true"></div>
+          <div class="prep-text" id="preparingText">Preparando seus arquivos, aguarde...</div>
+          <div class="prep-sub">Não feche esta tela. No iPhone, isso pode levar alguns segundos.</div>
           <div class="prep-count" id="preparingCount"></div>
           <div class="prep-track"><div class="prep-bar" id="preparingBar"></div></div>
         </div>
@@ -224,8 +227,12 @@ async function runPreviews() {
   if (previewRunning) return;
   previewRunning = true;
   while (previewQueue.length) {
-    const entry = previewQueue.shift();
-    await fillPreview(entry).catch(() => {});
+    const job = previewQueue.shift();
+    await Promise.race([
+      fillPreview(job.entry).catch(() => {}),
+      new Promise(resolve => setTimeout(resolve, 4000))
+    ]);
+    if (job.onDone) job.onDone();
     await yieldUI();
   }
   previewRunning = false;
@@ -248,8 +255,9 @@ async function addFiles(fileList) {
   if (!files.length) { hidePreparing(); return; }
   preparing++;
   const problems = [];
-  // Animação visível antes de qualquer processamento pesado.
-  showPreparing("Preparando seus arquivos...", 0, files.length);
+  // Sobreposicao visivel antes de qualquer processamento pesado, e ela
+  // continua ate a lista estar montada com as previas.
+  showPreparing("Preparando seus arquivos, aguarde...", 0, files.length);
   updateCount();
   await nextPaint();
   // Todos os nomes aparecem primeiro, na ordem da seleção.
@@ -288,29 +296,50 @@ async function addFiles(fileList) {
         entry.meta.textContent = formatLabel(file) + " · " + sizeLabel(file)
           + (isVideo && duration ? " · " + Math.round(duration) + "s" : "")
           + (isHeicFile(file) ? " · converte após o envio" : "");
-        previewQueue.push(entry);
+        entry.previewDone = new Promise(resolve => previewQueue.push({ entry, onDone: resolve }));
       }
     }
     done++;
-    showPreparing("Preparando seus arquivos...", done, files.length);
+    showPreparing("Preparando seus arquivos, aguarde...", done, files.length);
     updateCount();
     await yieldUI();
   }
+  // Lista montada; o aguarde continua enquanto as previas preenchem,
+  // que era o trecho em que a tela parecia travada sem animacao.
+  const accepted = entries.filter(e => e.previewDone && !e.removed);
+  if (accepted.length) {
+    let previewsDone = 0;
+    showPreparing("Preparando as prévias, aguarde...", 0, accepted.length);
+    runPreviews();
+    await Promise.all(accepted.map(e => e.previewDone.then(() => {
+      previewsDone++;
+      showPreparing("Preparando as prévias, aguarde...", previewsDone, accepted.length);
+    })));
+  }
+  $("status").innerHTML = problems.length ? '<span class="err">Não aceito: ' + problems.join("; ") + ".</span>" : "";
+  await nextPaint();
   preparing--;
   hidePreparing();
-  $("status").innerHTML = problems.length ? '<span class="err">Não aceito: ' + problems.join("; ") + ".</span>" : "";
   updateCount();
-  runPreviews();
+  const firstRow = entries.find(e => e.row && e.row.isConnected);
+  if (firstRow) firstRow.row.scrollIntoView({ block: "nearest" });
 }
 $("drop").addEventListener("click", () => {
-  // A animação já fica pintada atrás do seletor do aparelho: ao confirmar
-  // a seleção, o iPhone pode demorar preparando os arquivos antes de
-  // devolver a lista, e a tela não pode parecer travada nesse intervalo.
-  showPreparing("Escolhendo arquivos... ao confirmar, aguarde a preparação.", 0, 0);
+  // A sobreposicao ja fica pintada atras do seletor do aparelho: ao
+  // confirmar a selecao no OK, o iPhone pode demorar preparando os
+  // arquivos antes de devolver a lista, e nesse intervalo a tela ja
+  // mostra o aguarde em tela cheia, animando sem depender de JS.
+  showPreparing("Preparando seus arquivos, aguarde...", 0, 0);
+  void $("preparing").offsetHeight;
   $("files").click();
 });
 $("files").addEventListener("cancel", () => hidePreparing());
-$("files").addEventListener("change", e => { const files = Array.from(e.target.files || []); e.target.value = ""; addFiles(files); });
+$("files").addEventListener("change", e => {
+  showPreparing("Preparando seus arquivos, aguarde...", 0, 0);
+  const files = Array.from(e.target.files || []);
+  e.target.value = "";
+  addFiles(files);
+});
 ["dragover", "dragenter"].forEach(ev => $("drop").addEventListener(ev, e => { e.preventDefault(); $("drop").classList.add("over"); }));
 ["dragleave", "drop"].forEach(ev => $("drop").addEventListener(ev, e => { e.preventDefault(); $("drop").classList.remove("over"); }));
 $("drop").addEventListener("drop", e => addFiles(e.dataTransfer.files));
