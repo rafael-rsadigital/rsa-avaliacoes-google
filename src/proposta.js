@@ -507,7 +507,7 @@
       ].forEach(product => {
         const card = el("a", "proposal-product");
         card.href = product.url; card.target = "_blank"; card.rel = "noopener";
-        card.innerHTML = '<img class="proposal-product-logo" src="' + product.logo + '" alt="' + product.name + '" loading="lazy"><strong>' + product.name + '</strong><small>' + product.note + '</small>';
+        card.innerHTML = '<img class="proposal-product-logo logo-' + product.name.toLowerCase() + '" src="' + product.logo + '" alt="' + product.name + '" loading="lazy"><strong>' + product.name + '</strong><small>' + product.note + '</small>';
         grid.append(card);
       });
       others.append(grid);
