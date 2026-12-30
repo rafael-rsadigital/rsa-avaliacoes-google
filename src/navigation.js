@@ -847,7 +847,9 @@
             (data.competitorReviews ? " Para a busca \"" + data.competitorReviews.keyword + "\", a média dos concorrentes da região é de " + data.competitorReviews.average +
               " avaliações e a empresa está na posição " + data.competitorReviews.position + " de " + data.competitorReviews.total + " em quantidade de avaliações." : "");
           localStorage.setItem("rsa:analysisForProposal", JSON.stringify({ company: data.title, insightText: insight, opportunitiesText: fixes.join("\n") }));
-          msg.textContent = "Análise guardada. Abra Propostas, crie ou edite a proposta e clique em Importar análise.";
+          const sendButton = result.querySelector(".send-to-proposal");
+          sendButton.textContent = "Análise enviada. Abra Propostas e clique em Importar análise";
+          sendButton.disabled = true;
         });
         if (q(".prospect-map").checked && q(".geogrid-keyword").value.trim()) {
           const mapBox = result.querySelector(".prospect-map-result");
