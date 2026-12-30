@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { createManagerKey } from "../../lib/managerKeys.js";
 import {
   listGoogleOAuthAccounts,
   getGoogleAccessToken,
@@ -369,7 +370,7 @@ export default async function handler(req, res) {
     "proposal-delete", "proposal-link", "proposal-revoke",
     "proposal-templates-get", "proposal-templates-save",
     "proposal-upload-sign", "proposal-google-testimonials", "claim-search",
-    "accounts", "categories", "create-location", "invite-link"
+    "accounts", "categories", "create-location", "invite-link", "create-manager-key"
   ]);
   const publicActions = new Set(["performance-report-public", "proposal-public"]);
   if (!publicActions.has(body.action) && !hasAdminKey && !(sessionActions.has(body.action) && hasValidSession(req))) {
@@ -454,6 +455,15 @@ export default async function handler(req, res) {
         const label = clean(body.label, 80) || "Cliente RSA Digital";
         const invite = signState({ scope: "client-invite", label, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 });
         result = { status: 200, data: { url: "https://rsa-avaliacoes-google.vercel.app/api/google/connect?invite=" + encodeURIComponent(invite) } };
+        break;
+      }
+      case "create-manager-key": {
+        const accounts = await listGoogleOAuthAccounts();
+        const wanted = Array.isArray(body.accountKeys) ? body.accountKeys : [];
+        const accountKeys = accounts.filter(a => wanted.includes(a.id) || wanted.includes(a.label)).map(a => a.id);
+        if (!accountKeys.length) { result = { status: 400, data: { message: "Conta não encontrada." } }; break; }
+        const rawKey = await createManagerKey({ label: clean(body.label, 80) || "Gestor", accountKeys, maxLocations: Math.min(Math.max(Number(body.maxLocations) || 7, 1), 200) });
+        result = { status: 200, data: { key: rawKey, accountKeys } };
         break;
       }
       case "create-location":

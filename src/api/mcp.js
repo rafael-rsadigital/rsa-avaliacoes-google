@@ -13,6 +13,7 @@ import {
   safeEqual
 } from "../lib/google.js";
 import { listPhotos, listVideos } from "../lib/photos.js";
+import { findManagerKey } from "../lib/managerKeys.js";
 import { resolveGoogleLocationName } from "../lib/resolve-google-location.js";
 import { buildPerformanceReport } from "../lib/report.js";
 import {
@@ -351,8 +352,10 @@ function toolResult(value, isError = false) {
   return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }], isError };
 }
 
+let currentScope = null;
 async function selectedAccounts(accountKey) {
-  const accounts = await listGoogleOAuthAccounts();
+  let accounts = await listGoogleOAuthAccounts();
+  if (currentScope) accounts = accounts.filter(a => currentScope.accountKeys.includes(a.id));
   if (!accounts.length) throw new Error("Nenhuma conta Google conectada. Abra /api/google/connect para autorizar.");
   if (!accountKey) return accounts;
   const selected = accounts.filter((account) => account.id === accountKey);
@@ -361,8 +364,11 @@ async function selectedAccounts(accountKey) {
 }
 
 async function callTool(name, args) {
+  if (currentScope && args.accountKey && !currentScope.accountKeys.includes(args.accountKey)) throw new Error("Esta chave não tem acesso a essa conta.");
+  if (currentScope && name.startsWith("proposal")) throw new Error("Propostas não estão liberadas nesta chave.");
   if (name === "list_google_accounts") {
-    const accounts = await listGoogleOAuthAccounts();
+    let accounts = await listGoogleOAuthAccounts();
+    if (currentScope) accounts = accounts.filter(a => currentScope.accountKeys.includes(a.id));
     return toolResult({
       count: accounts.length,
       accounts: accounts.map((account) => ({
@@ -375,7 +381,7 @@ async function callTool(name, args) {
 
   if (name === "list_locations") {
     const hiddenMap = await getHiddenLocations();
-    if (!args.accountKey) {
+    if (!args.accountKey && !currentScope) {
       const { locations, perAccount } = await listLocationsAcrossAccounts();
       return toolResult({
         count: locations.length,
@@ -677,7 +683,12 @@ export default async function handler(req, res) {
   const expected = process.env.MCP_API_KEY;
   const authorization = req.headers.authorization || "";
   const supplied = authorization.replace(/^Bearer\s+/i, "");
-  if (!expected || !safeEqual(supplied, expected)) {
+  currentScope = null;
+  if (!(expected && safeEqual(supplied, expected))) {
+    const manager = supplied ? await findManagerKey(supplied) : null;
+    if (manager) currentScope = manager;
+  }
+  if (!(expected && safeEqual(supplied, expected)) && !currentScope) {
     res.setHeader("WWW-Authenticate", 'Bearer realm="RSA Digital MCP"');
     return json(res, 401, { error: "Não autorizado." });
   }
