@@ -761,6 +761,107 @@ export async function previewOrUpdateGoogleLocationServices(token, locationName,
   };
 }
 
+// Inclusão assistida de serviços: quem usa informa só os serviços novos.
+// O servidor lê a lista atual, mantém todos os itens exatamente como o
+// Google devolveu (inclusive estruturados), acrescenta os novos sem
+// duplicar e grava a lista inteira montada, porque a API do Google só
+// aceita a lista completa de volta. Sem confirm:true, só prévia do que entra.
+function normalizeNewServicePrice(price) {
+  if (price == null || price === "") return null;
+  if (typeof price === "number" || typeof price === "string") {
+    const value = Number(String(price).replace(",", "."));
+    if (!Number.isFinite(value) || value < 0) throw new Error("Preço do serviço inválido.");
+    const units = Math.floor(value);
+    return { currencyCode: "BRL", units: String(units), nanos: Math.round((value - units) * 1e9) };
+  }
+  if (typeof price === "object") {
+    return {
+      currencyCode: String(price.currencyCode || "BRL"),
+      units: String(price.units ?? "0"),
+      nanos: Number(price.nanos || 0)
+    };
+  }
+  throw new Error("Preço do serviço inválido.");
+}
+
+function normalizeNewServiceItem(item, primaryCategoryName, index) {
+  if (item?.structuredServiceItem?.serviceTypeId) {
+    return { structuredServiceItem: { serviceTypeId: String(item.structuredServiceItem.serviceTypeId) } };
+  }
+  const free = item?.freeFormServiceItem || {};
+  const name = String(item?.name || item?.displayName || free.label?.displayName || "").trim();
+  if (!name) throw new Error("Serviço novo " + (index + 1) + ": informe o nome.");
+  if (name.length > 140) throw new Error("Serviço novo " + (index + 1) + ": nome com mais de 140 caracteres.");
+  const description = String(item?.description || free.label?.description || "").trim();
+  if (description.length > 1000) throw new Error("Serviço novo " + (index + 1) + ": descrição com mais de 1000 caracteres.");
+  const category = String(item?.category || free.category || primaryCategoryName || "").trim();
+  if (!category) throw new Error("Serviço novo " + (index + 1) + ": a ficha não tem categoria principal para vincular o serviço; informe category.");
+  const label = { displayName: name, languageCode: "pt-BR" };
+  if (description) label.description = description;
+  const serviceItem = { freeFormServiceItem: { category, label } };
+  const price = normalizeNewServicePrice(item?.price);
+  if (price) serviceItem.price = price;
+  return serviceItem;
+}
+
+export async function previewOrAddGoogleLocationServices(token, locationName, newServices, confirm) {
+  if (!Array.isArray(newServices) || !newServices.length) {
+    throw new Error("Informe ao menos um serviço novo para adicionar.");
+  }
+  if (newServices.length > 50) throw new Error("No máximo 50 serviços novos por vez.");
+  const current = await getGoogleLocationServices(token, locationName);
+  const currentItems = current.serviceItems || [];
+  const primaryCategoryName = current.categories?.primaryCategory?.name || "";
+  const existingKeys = new Set(currentItems.map(serviceItemKey));
+  const existingFreeNames = new Set(currentItems
+    .filter(item => item.freeFormServiceItem?.label?.displayName)
+    .map(item => item.freeFormServiceItem.label.displayName.trim().toLowerCase()));
+  const toAdd = [];
+  const alreadyPresent = [];
+  newServices.forEach((raw, index) => {
+    const item = normalizeNewServiceItem(raw, primaryCategoryName, index);
+    const key = serviceItemKey(item);
+    const freeName = item.freeFormServiceItem?.label?.displayName?.trim().toLowerCase();
+    if (existingKeys.has(key) || (freeName && existingFreeNames.has(freeName))) {
+      alreadyPresent.push(serviceItemLabel(item));
+      return;
+    }
+    existingKeys.add(key);
+    if (freeName) existingFreeNames.add(freeName);
+    toAdd.push(item);
+  });
+  const warning = "Nenhum serviço atual sai: os atuais, inclusive estruturados, vão de volta exatamente como o Google devolveu. " +
+    "Por baixo, a gravação envia a lista inteira ao Google, porque a API não aceita adicionar um serviço solto.";
+  const base = {
+    name: current.name, title: current.title, categories: current.categories,
+    beforeCount: currentItems.length,
+    afterCount: currentItems.length + toAdd.length,
+    added: toAdd.map(serviceItemLabel),
+    alreadyPresent,
+    keptCount: currentItems.length,
+    warning
+  };
+  if (confirm !== true) {
+    return {
+      preview: true, written: false, ...base,
+      nextStep: toAdd.length
+        ? "Mostre o que entra e a contagem antes/depois. Chame de novo com os mesmos serviços novos e confirm:true somente depois da aprovação."
+        : "Todos os serviços informados já estão na ficha. Nada para gravar."
+    };
+  }
+  if (!toAdd.length) {
+    return { preview: false, written: false, ...base, serviceItems: currentItems };
+  }
+  await updateGoogleLocationServices(token, locationName, [...currentItems, ...toAdd]);
+  const reread = await getGoogleLocationServices(token, locationName);
+  return {
+    preview: false, written: true, ...base,
+    name: reread.name, title: reread.title,
+    afterCount: (reread.serviceItems || []).length,
+    serviceItems: reread.serviceItems || []
+  };
+}
+
 const SESSION_COOKIE = "rsa_session";
 const SESSION_DAYS = 30;
 

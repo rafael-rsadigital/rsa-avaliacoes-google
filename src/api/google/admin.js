@@ -13,6 +13,7 @@ import {
   previewOrUpdateGoogleLocationHours,
   previewOrUpdateGoogleLocationCategories,
   previewOrUpdateGoogleLocationServices,
+  previewOrAddGoogleLocationServices,
   searchGoogleCategories,
   hasValidSession,
   safeEqual,
@@ -313,6 +314,8 @@ async function locationProfile(body, actor) {
     }, body.confirm === true);
   } else if (body.action === "location-services-update") {
     data = await previewOrUpdateGoogleLocationServices(token, locationName, body.serviceItems, body.confirm === true);
+  } else if (body.action === "location-services-add") {
+    data = await previewOrAddGoogleLocationServices(token, locationName, body.services, body.confirm === true);
   } else {
     return { status: 400, data: { message: "Ação de cadastro inválida." } };
   }
@@ -496,7 +499,7 @@ export default async function handler(req, res) {
     "manager-activities", "manager-link-account", "manager-me", "manager-activate", "manager-deactivate",
     "manager-available", "manager-buy-extra", "manager-new-key", "manager-activate-all",
     "location-hours", "location-hours-update", "location-services",
-    "location-categories-update", "location-services-update"
+    "location-categories-update", "location-services-update", "location-services-add"
   ]);
   const publicActions = new Set(["performance-report-public", "proposal-public"]);
   const actor = hasAdminKey ? { type: "owner" } : await getActor(req);
@@ -620,6 +623,7 @@ export default async function handler(req, res) {
       case "location-services":
       case "location-categories-update":
       case "location-services-update":
+      case "location-services-add":
         result = await locationProfile(body, actor);
         break;
       case "claim-search":

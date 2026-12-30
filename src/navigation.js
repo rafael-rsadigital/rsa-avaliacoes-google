@@ -571,11 +571,16 @@
           '<button type="button" class="btn primary prof-cat-confirm" disabled>Gravar categorias</button>' +
           '<span class="cutoff-msg prof-cat-msg"></span></div>' +
           '<div class="dash-section-title">Serviços</div>' +
-          '<div class="cutoff-box"><p>' + (servicesData.serviceItems || []).length + ' serviço(s) hoje. A gravação substitui a lista inteira e só aceita serviços livres: estruturado que permanecer volta como texto livre. Edite a lista completa abaixo.</p>' +
-          '<textarea class="companies-search prof-services" rows="10" style="font-family:monospace;font-size:12px">' +
-          esc(JSON.stringify(servicesData.serviceItems || [], null, 2)) + '</textarea>' +
-          '<button type="button" class="btn secondary prof-services-preview">Ver o que sai, entra e permanece</button>' +
-          '<button type="button" class="btn primary prof-services-confirm" disabled>Gravar serviços</button>' +
+          '<div class="cutoff-box"><p>' + (servicesData.serviceItems || []).length + ' serviço(s) hoje. Adicione um serviço novo abaixo: os atuais, inclusive estruturados, são mantidos exatamente como estão. Nada sai da lista.</p>' +
+          ((servicesData.serviceItems || []).length
+            ? '<ul style="margin:8px 0;padding-left:18px">' + (servicesData.serviceItems || []).map(item =>
+                '<li>' + esc(item.freeFormServiceItem?.label?.displayName || item.structuredServiceItem?.serviceTypeId || "(serviço sem nome)") + '</li>').join("") + '</ul>'
+            : '<p>Nenhum serviço cadastrado ainda.</p>') +
+          '<label>Nome do serviço novo<input type="text" class="companies-search prof-service-name" placeholder="Ex.: Troca de óleo"></label>' +
+          '<label>Descrição (opcional)<textarea class="companies-search prof-service-desc" rows="2" placeholder="Descreva o serviço em uma ou duas frases"></textarea></label>' +
+          '<label>Preço em reais (opcional)<input type="text" inputmode="decimal" class="companies-search prof-service-price" placeholder="Ex.: 149,90"></label>' +
+          '<button type="button" class="btn secondary prof-services-preview">Ver prévia do que entra</button>' +
+          '<button type="button" class="btn primary prof-services-confirm" disabled>Adicionar serviço</button>' +
           '<span class="cutoff-msg prof-services-msg"></span></div>';
         const wire = (previewSel, confirmSel, msgSel, build, describe) => {
           const previewBtn = content.querySelector(previewSel);
@@ -633,12 +638,22 @@
         }), data => "Prévia: principal " + (data.before?.primaryCategory?.displayName || data.before?.primaryCategory?.name || "—") +
           " → " + data.after.primaryCategory.name + ", " + data.after.additionalCategories.length + " adicional(is). " + (data.warning || ""));
         wire(".prof-services-preview", ".prof-services-confirm", ".prof-services-msg", () => {
-          let serviceItems;
-          try { serviceItems = JSON.parse(content.querySelector(".prof-services").value); }
-          catch { throw new Error("A lista de serviços não está em JSON válido."); }
-          return { action: "location-services-update", body: { serviceItems } };
-        }, data => "Prévia: sai [" + data.removed.join(", ") + "] · entra [" + data.added.join(", ") +
-          "] · permanece " + data.kept.length + " serviço(s). " + (data.warning || ""));
+          const name = content.querySelector(".prof-service-name").value.trim();
+          if (!name) throw new Error("Informe o nome do serviço novo.");
+          const description = content.querySelector(".prof-service-desc").value.trim();
+          const priceText = content.querySelector(".prof-service-price").value.trim();
+          const service = { name };
+          if (description) service.description = description;
+          if (priceText) {
+            const price = Number(priceText.replace(/\./g, "").replace(",", "."));
+            if (!Number.isFinite(price) || price < 0) throw new Error("Preço inválido. Use só números, ex.: 149,90.");
+            service.price = price;
+          }
+          return { action: "location-services-add", body: { services: [service] } };
+        }, data => data.added.length
+          ? "Prévia: entra [" + data.added.join(", ") + "] · a ficha vai de " + data.beforeCount +
+            " para " + data.afterCount + " serviço(s), sem tirar nenhum atual."
+          : "Esse serviço já está na ficha. Nada para adicionar.");
       }).catch(error => {
         content.innerHTML = '<div class="nav-placeholder-card"><h2>Cadastro da ficha</h2><p>' + esc(error.message) + '</p></div>';
       });

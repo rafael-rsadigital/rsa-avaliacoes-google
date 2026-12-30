@@ -9,6 +9,7 @@ import {
   listGoogleLocalPosts,
   getGoogleLocationServices,
   previewOrUpdateGoogleLocationServices,
+  previewOrAddGoogleLocationServices,
   getGoogleLocationHours,
   previewOrUpdateGoogleLocationHours,
   searchGoogleCategories,
@@ -235,6 +236,36 @@ const TOOLS = [
       additionalProperties: false
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
+  },
+  {
+    name: "add_location_services",
+    description: "ADICIONA serviços novos a uma ficha do Perfil da Empresa sem tocar nos atuais: informe só os serviços novos, o servidor lê a lista atual, mantém todos os itens exatamente como o Google devolveu (inclusive estruturados), acrescenta os novos sem duplicar e grava a lista inteira montada, porque a API do Google não aceita adicionar um serviço solto. Prévia obrigatória: sem confirm:true, nada é gravado e retorna só o que entra, o que já existe e a contagem antes/depois. Mostre a prévia e só repita com confirm:true depois da aprovação. Para remover ou trocar serviços, use update_location_services.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        accountKey: { type: "string", description: "Identificador retornado por list_google_accounts." },
+        locationName: { type: "string", description: "Recurso completo da ficha retornado por list_locations." },
+        services: {
+          type: "array",
+          description: "Somente os serviços novos a adicionar.",
+          items: {
+            type: "object",
+            properties: {
+              name: { type: "string", description: "Nome do serviço, ex.: Troca de óleo." },
+              description: { type: "string", description: "Opcional: descrição do serviço." },
+              price: { type: "number", description: "Opcional: preço em reais, ex.: 149.9." },
+              category: { type: "string", description: "Opcional: categoria do serviço livre. Sem informar, usa a categoria principal da ficha." }
+            },
+            required: ["name"],
+            additionalProperties: false
+          }
+        },
+        confirm: { type: "boolean", description: "Sem true, retorna só a prévia do que entra, sem gravar. Com true, adiciona os serviços novos mantendo todos os atuais." }
+      },
+      required: ["accountKey", "locationName", "services"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true }
   },
   {
     name: "get_location_hours",
@@ -486,7 +517,7 @@ async function filterActiveLocations(locations) {
   const flags = await Promise.all(locations.map((location) => isLocationActive(location.locationId || location.name)));
   return locations.filter((_, index) => flags[index]);
 }
-const WRITE_TOOLS = new Set(["upload_location_media", "create_local_post", "update_location_services", "update_location_hours", "update_location_categories", "publish_replies", "save_proposal", "sign_proposal_upload", "create_manager_key"]);
+const WRITE_TOOLS = new Set(["upload_location_media", "create_local_post", "update_location_services", "add_location_services", "update_location_hours", "update_location_categories", "publish_replies", "save_proposal", "sign_proposal_upload", "create_manager_key"]);
 async function logWriteActivity(tool, args, result) {
   try {
     const manager = currentScope?.manager;
@@ -761,6 +792,13 @@ async function callTool(name, args) {
     const accounts = await selectedAccounts(args.accountKey);
     const token = await getGoogleAccessToken(accounts[0].id);
     return toolResult(await previewOrUpdateGoogleLocationServices(token, args.locationName, args.serviceItems, args.confirm === true));
+  }
+
+  if (name === "add_location_services") {
+    if (!Array.isArray(args.services) || !args.services.length) throw new Error("Informe ao menos um serviço novo para adicionar.");
+    const accounts = await selectedAccounts(args.accountKey);
+    const token = await getGoogleAccessToken(accounts[0].id);
+    return toolResult(await previewOrAddGoogleLocationServices(token, args.locationName, args.services, args.confirm === true));
   }
 
   if (name === "get_location_hours") {
