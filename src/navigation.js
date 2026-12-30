@@ -212,6 +212,13 @@
   }
 
 
+
+  function printWithTitle(title) {
+    const original = document.title;
+    document.title = title;
+    window.print();
+    setTimeout(() => { document.title = original; }, 500);
+  }
   function geogridSidebarHtml(data) {
     const items = (data.competitors || []).map((item, index) =>
       '<div class="geogrid-competitor' + (item.isTarget ? ' is-target' : '') + '">' +
@@ -487,10 +494,12 @@
                 '<strong style="flex:0 0 90px;font-size:13px">' + rival.reviews + (rival.rating !== null ? ' · ' + String(rival.rating).replace('.', ',') + '★' : '') + '</strong></div>';
               }).join("") : '') +
 '<div class="audit-map-result"></div>' +
-            '<button type="button" class="btn primary" onclick="window.print()" style="margin-top:14px">Imprimir ou salvar em PDF</button>' +
+            '<button type="button" class="btn primary audit-print" style="margin-top:14px">Imprimir ou salvar em PDF</button>' +
             (keyword && !data.competitorReviews ? '<p class="cutoff-msg" style="color:#b45309;font-weight:600">Não foi possível montar o comparativo de concorrentes para \"' + keyword + '\". Empresa de área de atendimento sem endereço público pode não aparecer na busca da Places API.</p>' : '') +
             '<p class="cutoff-msg">Faixas: até 54 Crítico · 55 a 79 Atenção · 80 a 89 Bom · 90 a 100 Excelente. Pontuação interna da RSA Digital, calculada dos dados da ficha. Não é nota do Google.</p>';
-          if (includeMap && keyword) {
+          const auditPrint = auditResult.querySelector(".audit-print");
+        if (auditPrint) auditPrint.addEventListener("click", () => printWithTitle("Análise do Perfil no Google - " + row.title + " - RSA Digital Consultoria"));
+        if (includeMap && keyword) {
           const mapBox = auditResult.querySelector(".audit-map-result");
           mapBox.innerHTML = '<p class="cutoff-msg">Gerando mapa de posicionamento...</p>';
           fetch("/api/overview", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -837,9 +846,10 @@
               '<strong style="flex:0 0 90px;font-size:13px">' + rival.reviews + (rival.rating !== null ? ' · ' + String(rival.rating).replace(".", ",") + '★' : '') + '</strong></div>';
             }).join("") : '') +
           '<div class="prospect-map-result"></div>' +
-          '<button type="button" class="btn primary" onclick="window.print()" style="margin-top:14px">Imprimir ou salvar em PDF</button> ' +
+          '<button type="button" class="btn primary prospect-print" style="margin-top:14px">Imprimir ou salvar em PDF</button> ' +
           '<button type="button" class="btn secondary send-to-proposal" style="margin-top:14px">Enviar análise para proposta</button>' +
           '<p class="cutoff-msg">Análise de dados públicos da ficha, sem acesso à conta da empresa. Postagens, respostas e desempenho interno só aparecem com acesso. Pontuação interna da RSA Digital, não é nota do Google.</p>';
+        result.querySelector(".prospect-print").addEventListener("click", () => printWithTitle("Análise do Perfil no Google - " + data.title + " - RSA Digital Consultoria"));
         result.querySelector(".send-to-proposal").addEventListener("click", () => {
           const fixes = data.items.filter(i => i.fix).map(i => i.label + ": " + i.fix);
           const insight = summaryText + " " + opportunityText;
