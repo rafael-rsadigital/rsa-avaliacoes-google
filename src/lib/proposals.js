@@ -546,7 +546,13 @@ export async function getPublicProposalByCode(code, { countView = true } = {}) {
   if (!/^[A-Za-z0-9]{8}$/.test(cleanCode)) {
     throw httpError(401, "Este link de proposta é inválido ou expirou.");
   }
-  const record = (await listProposals()).find(item => item.shortCode === cleanCode);
+  let record = null;
+  const indexed = await readJson("propostas-codigos/" + cleanCode + ".json").catch(() => null);
+  if (indexed?.id) record = await getProposal(indexed.id).catch(() => null);
+  if (!record || record.shortCode !== cleanCode) {
+    record = (await listProposals()).find(item => item.shortCode === cleanCode);
+    if (record) writeJson("propostas-codigos/" + cleanCode + ".json", { id: record.id }).catch(() => {});
+  }
   if (!record) {
     throw httpError(401, "Este link de proposta é inválido ou foi revogado. Peça um novo link à RSA Digital.");
   }
