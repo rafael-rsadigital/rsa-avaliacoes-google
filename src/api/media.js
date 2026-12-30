@@ -60,7 +60,7 @@ async function photosHandler(req, res) {
       if (payload.scope !== "photo-upload") throw new Error("Link de upload inválido.");
       const ext = String(req.body?.extension || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "");
       const isVideo = ["mp4", "mov"].includes(ext);
-      if (!isVideo && !["jpg", "jpeg", "png", "webp"].includes(ext)) throw new Error("Envie apenas fotos JPG, PNG ou WebP e vídeos MP4 ou MOV de até 30 segundos e no máximo 75 MB.");
+      if (!isVideo && !["jpg", "jpeg", "png", "webp", "heic", "heif"].includes(ext)) throw new Error("Envie apenas fotos JPG, PNG ou WebP e vídeos MP4 ou MOV de até 30 segundos e no máximo 75 MB.");
       const stamp = new Date().toISOString().slice(0, 10);
       const name = slugifyFileName(req.body?.comment, (isVideo ? "video-" : "foto-") + Date.now()) + "-" + Math.random().toString(36).slice(2, 7) + "." + (ext === "jpeg" ? "jpg" : ext);
       const path = payload.folder + "/" + stamp + "/" + name;

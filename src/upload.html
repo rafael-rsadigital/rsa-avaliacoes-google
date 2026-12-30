@@ -155,11 +155,17 @@ $("drop").addEventListener("drop", e => addFiles(e.dataTransfer.files));
 
 async function prepare(file) {
   if (/\.hei[cf]$/i.test(file.name) || /hei[cf]/i.test(file.type)) {
-    const converted = await Promise.race([
-      heic2any({ blob: file, toType: "image/jpeg", quality: 0.9 }),
-      new Promise((_, reject) => setTimeout(() => reject(new Error("A conversão da foto " + file.name + " demorou demais. Tente enviar essa foto separada.")), 45000))
-    ]);
-    return { blob: Array.isArray(converted) ? converted[0] : converted, extension: "jpg", type: "image/jpeg" };
+    try {
+      const converted = await Promise.race([
+        heic2any({ blob: file, toType: "image/jpeg", quality: 0.9 }),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 25000))
+      ]);
+      return { blob: Array.isArray(converted) ? converted[0] : converted, extension: "jpg", type: "image/jpeg" };
+    } catch {
+      // Alguns celulares travam na conversão. Envia o HEIC original;
+      // a conversão é feita depois, na hora de usar a foto.
+      return { blob: file, extension: "heic", type: "image/heic" };
+    }
   }
   const extension = (file.name.split(".").pop() || "jpg").toLowerCase();
   const type = file.type || (extension === "mp4" ? "video/mp4" : extension === "mov" ? "video/quicktime" : "image/jpeg");
