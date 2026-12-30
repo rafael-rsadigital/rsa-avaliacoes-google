@@ -1190,6 +1190,33 @@
     accountLabel.textContent = "Conta Google *";
     accountWrap.append(accountLabel, account);
     form.append(accountWrap);
+    const inviteWrap = document.createElement("div");
+    inviteWrap.className = "create-field create-field-wide";
+    const inviteBtn = document.createElement("button");
+    inviteBtn.type = "button";
+    inviteBtn.className = "btn secondary";
+    inviteBtn.textContent = "Gerar link para o cliente autorizar com o Gmail dele";
+    const inviteOut = document.createElement("small");
+    inviteBtn.addEventListener("click", async () => {
+      const label = prompt("Nome do cliente ou da empresa para identificar a conta:");
+      if (!label) return;
+      const response = await fetch("/api/google/admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "invite-link", label: "Cliente - " + label }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) { inviteOut.textContent = data.message || "Não foi possível gerar o link."; return; }
+      inviteOut.textContent = data.url;
+      try { await navigator.clipboard.writeText(data.url); inviteOut.textContent = "Link copiado: " + data.url; } catch {}
+    });
+    inviteWrap.append(inviteBtn, inviteOut);
+    form.append(inviteWrap);
+    const roleWrap = document.createElement("label");
+    roleWrap.className = "create-field create-field-wide";
+    const roleLabel = document.createElement("span");
+    roleLabel.textContent = "Depois de criar, a RSA Digital entra como";
+    const rsaRole = document.createElement("select");
+    rsaRole.className = "companies-search";
+    rsaRole.innerHTML = '<option value="MANAGER">Gerente</option><option value="OWNER">Proprietária (não principal)</option><option value="">Não adicionar</option>';
+    roleWrap.append(roleLabel, rsaRole);
+    form.append(roleWrap);
     const businessTypeWrap = document.createElement("label");
     businessTypeWrap.className = "create-field create-field-wide";
     const businessTypeLabel = document.createElement("span");
@@ -1379,7 +1406,8 @@
         website: website.value.trim(),
         description: businessDescription.value.trim(),
         businessType: businessType.value,
-        serviceAreaPlaceIds: serviceAreaPlaceIds.value.split(/[\n,;]+/).map(value => value.trim()).filter(Boolean)
+        serviceAreaPlaceIds: serviceAreaPlaceIds.value.split(/[\n,;]+/).map(value => value.trim()).filter(Boolean),
+        rsaRole: rsaRole.value
       };
     }
 

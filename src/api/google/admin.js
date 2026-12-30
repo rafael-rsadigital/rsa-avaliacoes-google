@@ -331,13 +331,28 @@ async function createLocation(body) {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) return { status: response.status, data: { message: data.error?.message || "O Google recusou os dados da nova ficha.", details: data.error?.details || [] } };
+  let inviteMessage = "";
+  const rsaRole = body.rsaRole === "OWNER" ? "OWNER" : body.rsaRole === "MANAGER" ? "MANAGER" : "";
+  if (mode === "create" && rsaRole) {
+    try {
+      const inviteResponse = await fetch("https://mybusinessaccountmanagement.googleapis.com/v1/" + parent + "/admins", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+        body: JSON.stringify({ adminName: "RSA Digital Consultoria", emailAddress: "atendimento.rsadigital@gmail.com", role: rsaRole }),
+        cache: "no-store"
+      });
+      inviteMessage = inviteResponse.ok
+        ? " Convite enviado para a RSA Digital como " + (rsaRole === "OWNER" ? "proprietária" : "gerente") + "."
+        : " A ficha foi criada, mas o convite para a RSA Digital não foi enviado automaticamente.";
+    } catch { inviteMessage = " A ficha foi criada, mas o convite para a RSA Digital não foi enviado automaticamente."; }
+  }
   return {
     status: 200,
     data: {
       validated: mode === "validate", created: mode === "create", requestId, location: data,
       message: mode === "validate"
         ? "Os dados passaram pela validação da API. Revise e confirme para enviar a criação."
-        : "A solicitação de criação foi enviada ao Google. A ficha ainda pode precisar de verificação antes de aparecer publicamente."
+        : "A solicitação de criação foi enviada ao Google. A ficha ainda pode precisar de verificação antes de aparecer publicamente." + inviteMessage
     }
   };
 }
@@ -354,7 +369,7 @@ export default async function handler(req, res) {
     "proposal-delete", "proposal-link", "proposal-revoke",
     "proposal-templates-get", "proposal-templates-save",
     "proposal-upload-sign", "proposal-google-testimonials", "claim-search",
-    "accounts", "categories", "create-location"
+    "accounts", "categories", "create-location", "invite-link"
   ]);
   const publicActions = new Set(["performance-report-public", "proposal-public"]);
   if (!publicActions.has(body.action) && !hasAdminKey && !(sessionActions.has(body.action) && hasValidSession(req))) {
@@ -435,6 +450,12 @@ export default async function handler(req, res) {
       case "claim-search":
         result = await searchGoogleLocations(body);
         break;
+      case "invite-link": {
+        const label = clean(body.label, 80) || "Cliente RSA Digital";
+        const invite = signState({ scope: "client-invite", label, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 });
+        result = { status: 200, data: { url: "https://rsa-avaliacoes-google.vercel.app/api/google/connect?invite=" + encodeURIComponent(invite) } };
+        break;
+      }
       case "create-location":
         result = await createLocation(body);
         break;
