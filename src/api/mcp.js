@@ -13,7 +13,7 @@ import {
   safeEqual
 } from "../lib/google.js";
 import { listPhotos, listVideos } from "../lib/photos.js";
-import { findManagerKey } from "../lib/managerKeys.js";
+import { findManagerKey, createManagerKey } from "../lib/managerKeys.js";
 import { resolveGoogleLocationName } from "../lib/resolve-google-location.js";
 import { buildPerformanceReport } from "../lib/report.js";
 import {
@@ -366,6 +366,15 @@ async function selectedAccounts(accountKey) {
 async function callTool(name, args) {
   if (currentScope && args.accountKey && !currentScope.accountKeys.includes(args.accountKey)) throw new Error("Esta chave não tem acesso a essa conta.");
   if (currentScope && name.startsWith("proposal")) throw new Error("Propostas não estão liberadas nesta chave.");
+  if (name === "create_manager_key") {
+    if (currentScope) throw new Error("Somente a chave principal cria chaves de gestor.");
+    const accounts = await listGoogleOAuthAccounts();
+    const wanted = Array.isArray(args.accountKeys) ? args.accountKeys : [];
+    const accountKeys = accounts.filter(a => wanted.includes(a.id) || wanted.includes(a.label)).map(a => a.id);
+    if (!accountKeys.length) throw new Error("Conta não encontrada.");
+    const rawKey = await createManagerKey({ label: String(args.label || "Gestor").slice(0,80), accountKeys, maxLocations: Math.min(Math.max(Number(args.maxLocations) || 7, 1), 200) });
+    return toolResult({ key: rawKey, accountKeys, maxLocations: args.maxLocations || 7 });
+  }
   if (name === "list_google_accounts") {
     let accounts = await listGoogleOAuthAccounts();
     if (currentScope) accounts = accounts.filter(a => currentScope.accountKeys.includes(a.id));
