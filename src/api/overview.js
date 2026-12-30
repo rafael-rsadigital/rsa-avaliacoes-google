@@ -13,6 +13,13 @@ function daysSince(value) {
   return Math.max(0, Math.floor((Date.now() - time) / 86400000));
 }
 
+function unitLabel(location) {
+  const address = location.address || {};
+  const line = (address.addressLines || [])[0] || "";
+  const area = address.sublocality || address.locality || "";
+  const detail = [line, area].filter(Boolean).join(", ");
+  return detail ? location.title + " · " + detail : location.title;
+}
 async function buildHealth(locations, cutoffTime = () => 0) {
   const rows = [];
   const queue = [...locations];
@@ -20,7 +27,7 @@ async function buildHealth(locations, cutoffTime = () => 0) {
     while (queue.length) {
       const location = queue.shift();
       const token = location.accessToken;
-      const row = { title: location.title, name: location.name, accountKey: location.accountKey, accountLabel: location.accountLabel,
+      const row = { title: location.title, label: unitLabel(location), name: location.name, accountKey: location.accountKey, accountLabel: location.accountLabel,
         lastPostDays: null, nextPostAt: null, scheduledCount: 0, postsLive: 0,
         lastMediaDays: null, mediaCount: 0, lastReviewDays: null, pendingReviews: 0,
         movement: { reviews: [0,0,0], posts: [0,0,0], media: [0,0,0] } };
@@ -401,11 +408,11 @@ export default async function handler(req, res) {
             const weekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
             const photos = await listPhotos(folder);
             for (const photo of photos) {
-              if (new Date(photo.createdAt).getTime() >= weekAgo) recentPhotos.push({ ...photo, kind: "photo", businessName: location.title, locationName: location.name });
+              if (new Date(photo.createdAt).getTime() >= weekAgo) recentPhotos.push({ ...photo, kind: "photo", businessName: unitLabel(location), locationName: location.name });
             }
             const videos = await listVideos(folder).catch(() => []);
             for (const video of videos) {
-              if (new Date(video.createdAt).getTime() >= weekAgo) recentPhotos.push({ ...video, kind: "video", businessName: location.title, locationName: location.name });
+              if (new Date(video.createdAt).getTime() >= weekAgo) recentPhotos.push({ ...video, kind: "video", businessName: unitLabel(location), locationName: location.name });
             }
           }
         } catch {}

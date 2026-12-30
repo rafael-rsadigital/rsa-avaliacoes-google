@@ -554,7 +554,7 @@
         const nameButton = document.createElement("button");
         nameButton.type = "button";
         nameButton.className = "company-open";
-        nameButton.textContent = row.title;
+        nameButton.textContent = row.label || row.title;
         nameButton.addEventListener("click", () => renderCompany(row));
         name.append(dot, nameButton);
         tr.append(name);
