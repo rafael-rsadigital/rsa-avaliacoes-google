@@ -320,6 +320,40 @@ export function sanitizeTemplates(input = {}) {
   };
 }
 
+
+function sanitizeAnalysisReport(input) {
+  if (!input || typeof input !== "object" || !Array.isArray(input.items)) return null;
+  const rival = (item) => ({
+    name: cleanProposalText(item?.name, 160),
+    rating: item?.rating === null || item?.rating === undefined ? null : cleanNumber(item.rating, 0, 5, 0),
+    reviews: cleanInteger(item?.reviews, 0, 1000000, 0),
+    isTarget: Boolean(item?.isTarget)
+  });
+  return {
+    score: cleanInteger(input.score, 0, 100, 0),
+    band: cleanProposalText(input.band, 40),
+    facts: {
+      rating: input.facts?.rating ? cleanNumber(input.facts.rating, 0, 5, 0) : null,
+      reviews: cleanInteger(input.facts?.reviews, 0, 1000000, 0)
+    },
+    items: asArray(input.items, 30).map(item => ({
+      pillar: cleanProposalText(item?.pillar, 60),
+      label: cleanProposalText(item?.label, 120),
+      points: cleanInteger(item?.points, 0, 100, 0),
+      max: cleanInteger(item?.max, 1, 100, 1),
+      detail: cleanProposalText(item?.detail, 300),
+      fix: cleanProposalText(item?.fix, 300)
+    })).filter(item => item.label),
+    competitorReviews: input.competitorReviews ? {
+      keyword: cleanProposalText(input.competitorReviews.keyword, 120),
+      average: cleanInteger(input.competitorReviews.average, 0, 1000000, 0),
+      position: cleanInteger(input.competitorReviews.position, 0, 1000, 0),
+      total: cleanInteger(input.competitorReviews.total, 0, 1000, 0),
+      top3: asArray(input.competitorReviews.top3, 15).map(rival).filter(item => item.name)
+    } : null
+  };
+}
+
 export function sanitizeProposalContent(input = {}) {
   const source = input && typeof input === "object" ? input : {};
   const { videoLibrary, ...templates } = sanitizeTemplates(source);
@@ -333,6 +367,7 @@ export function sanitizeProposalContent(input = {}) {
     competitors: asArray(source.competitors, 12).map(sanitizeCompetitor)
       .filter(item => item.name || item.note || item.imageUrl),
     videos: asArray(source.videos, 20).map(sanitizeVideo).filter(item => item.url),
+    analysisReport: sanitizeAnalysisReport(source.analysisReport),
     ...templates
   };
 }
