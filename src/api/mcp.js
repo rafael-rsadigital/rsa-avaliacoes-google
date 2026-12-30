@@ -353,11 +353,23 @@ function toolResult(value, isError = false) {
 }
 
 let currentScope = null;
+// Reconectar uma conta cria uma conexão nova com a mesma identificação e a
+// antiga pode estar vencida. Para chave de gestor, que acompanha a conta pela
+// identificação, vale só a conexão mais recente de cada identificação.
+function latestAccountPerLabel(accounts) {
+  const byLabel = new Map();
+  for (const account of accounts) {
+    const current = byLabel.get(account.label);
+    const stamp = String(account.updatedAt || account.createdAt || "");
+    if (!current || stamp > String(current.updatedAt || current.createdAt || "")) byLabel.set(account.label, account);
+  }
+  return [...byLabel.values()];
+}
 async function selectedAccounts(accountKey) {
   let accounts = await listGoogleOAuthAccounts();
   if (currentScope) accounts = accounts.filter(a => currentScope.accountKeys.includes(a.id) || (currentScope.accountLabels || []).includes(a.label));
   if (!accounts.length) throw new Error("Nenhuma conta Google conectada. Abra /api/google/connect para autorizar.");
-  if (!accountKey) return accounts;
+  if (!accountKey) return currentScope ? latestAccountPerLabel(accounts) : accounts;
   const selected = accounts.filter((account) => account.id === accountKey);
   if (!selected.length) throw new Error("Conta Google não encontrada. Use list_google_accounts para consultar os identificadores.");
   return selected;
@@ -369,7 +381,7 @@ async function callTool(name, args) {
     const allowed = all.filter(a => currentScope.accountKeys.includes(a.id) || (currentScope.accountLabels || []).includes(a.label)).map(a => a.id);
     if (!allowed.includes(args.accountKey)) throw new Error("Esta chave não tem acesso a essa conta.");
   }
-  if (currentScope && name.startsWith("proposal")) throw new Error("Propostas não estão liberadas nesta chave.");
+  if (currentScope && /(^|_)proposals?(_|$)/.test(name)) throw new Error("Propostas não estão liberadas nesta chave de gestor.");
   if (name === "create_manager_key") {
     if (currentScope) throw new Error("Somente a chave principal cria chaves de gestor.");
     const accounts = await listGoogleOAuthAccounts();
@@ -381,7 +393,7 @@ async function callTool(name, args) {
   }
   if (name === "list_google_accounts") {
     let accounts = await listGoogleOAuthAccounts();
-    if (currentScope) accounts = accounts.filter(a => currentScope.accountKeys.includes(a.id) || (currentScope.accountLabels || []).includes(a.label));
+    if (currentScope) accounts = latestAccountPerLabel(accounts.filter(a => currentScope.accountKeys.includes(a.id) || (currentScope.accountLabels || []).includes(a.label)));
     return toolResult({
       count: accounts.length,
       accounts: accounts.map((account) => ({
@@ -404,16 +416,29 @@ async function callTool(name, args) {
     }
     const accounts = await selectedAccounts(args.accountKey);
     const locations = [];
+    const failures = [];
+    let accountsChecked = 0;
+    const workedLabels = new Set();
     for (const account of accounts) {
-      const token = await getGoogleAccessToken(account.id);
-      const accountLocations = await listGoogleLocations(token);
-      locations.push(...accountLocations.map((location) => ({
-        ...location,
-        accountKey: account.id,
-        accountLabel: account.label
-      })));
+      try {
+        const token = await getGoogleAccessToken(account.id);
+        const accountLocations = await listGoogleLocations(token);
+        accountsChecked += 1;
+        workedLabels.add(account.label);
+        locations.push(...accountLocations.map((location) => ({
+          ...location,
+          accountKey: account.id,
+          accountLabel: account.label
+        })));
+      } catch (error) {
+        failures.push({ account, error });
+      }
     }
-    return toolResult({ count: locations.length, accountsChecked: accounts.length, locations: locations.map((location) => ({ ...location, hidden: Boolean(hiddenMap[location.name]) })) });
+    // Conexão vencida só derruba a listagem se nenhuma conexão da mesma
+    // identificação tiver funcionado.
+    const fatal = failures.find(({ account }) => !workedLabels.has(account.label));
+    if (fatal && !locations.length) throw fatal.error;
+    return toolResult({ count: locations.length, accountsChecked, locations: locations.map((location) => ({ ...location, hidden: Boolean(hiddenMap[location.name]) })) });
   }
 
   if (name === "list_unanswered_reviews") {
