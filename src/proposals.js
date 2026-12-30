@@ -147,7 +147,7 @@
       const win = window.open("about:blank", "_blank");
       try {
         const link = await proposalUrl(id);
-        const url = link.url + (print ? "&print=1" : "");
+        const url = link.url + (print ? "?print=1" : "");
         if (win) win.location.href = url;
         else window.location.href = url;
       } catch (error) {
