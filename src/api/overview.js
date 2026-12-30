@@ -400,7 +400,38 @@ export default async function handler(req, res) {
       add("Cadastro", "Descrição", desc.length >= 250 ? 5 : desc.length ? 2 : 0, 5, desc.length + " caracteres", "Escrever descrição com serviços, cidade e diferenciais.");
       add("Cadastro", "Endereço ou área", location.address || location.serviceArea ? 5 : 0, 5, location.address ? "Endereço público" : location.serviceArea ? "Área de atendimento" : "Não informado", "Confirmar endereço ou área de atendimento.");
       add("Reputação", "Nota média", rating >= 4.7 ? 12 : rating >= 4.5 ? 10 : rating >= 4 ? 7 : rating >= 3.5 ? 4 : rating ? 2 : 0, 12, rating ? rating.toFixed(2).replace(".", ",") : "Sem avaliações", "Pedir avaliação a cliente satisfeito e cuidar das negativas.");
-      add("Reputação", "Quantidade de avaliações", reviews.length >= 100 ? 10 : reviews.length >= 50 ? 8 : reviews.length >= 20 ? 5 : reviews.length >= 1 ? 2 : 0, 10, reviews.length + " avaliações", "Criar rotina de pedido de avaliação no atendimento.");
+      let competitorReviews = null;
+      const keyword = String(req.body?.keyword || "").trim().slice(0, 120);
+      if (keyword && process.env.PLACES_API_KEY && location.latlng?.latitude) {
+        try {
+          const response = await fetch("https://places.googleapis.com/v1/places:searchText", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Goog-Api-Key": process.env.PLACES_API_KEY,
+              "X-Goog-FieldMask": "places.id,places.displayName,places.rating,places.userRatingCount" },
+            body: JSON.stringify({ textQuery: keyword, pageSize: 20, languageCode: "pt-BR", regionCode: "BR",
+              locationBias: { circle: { center: { latitude: location.latlng.latitude, longitude: location.latlng.longitude }, radius: 3000 } } })
+          });
+          const data = await response.json().catch(() => ({}));
+          const rivals = (data.places || []).filter((place) => place.id !== location.placeId && place.userRatingCount !== undefined);
+          const top3 = rivals.slice(0, 3);
+          if (top3.length) {
+            const counts = top3.map((place) => place.userRatingCount).sort((a, b) => a - b);
+            competitorReviews = { keyword, medianTop3: counts[Math.floor(counts.length / 2)],
+              top3: top3.map((place) => ({ name: place.displayName?.text || "Empresa", rating: place.rating ?? null, reviews: place.userRatingCount })) };
+          }
+        } catch {}
+      }
+      if (competitorReviews?.medianTop3) {
+        const ratio = reviews.length / competitorReviews.medianTop3;
+        const missing = Math.max(0, competitorReviews.medianTop3 - reviews.length);
+        add("Reputação", "Quantidade de avaliações x concorrentes",
+          ratio >= 1 ? 10 : ratio >= 0.75 ? 8 : ratio >= 0.5 ? 6 : ratio >= 0.25 ? 4 : reviews.length ? 2 : 0, 10,
+          reviews.length + " avaliações · mediana do top 3 para \"" + keyword + "\": " + competitorReviews.medianTop3,
+          missing ? "Faltam " + missing + " avaliações para alcançar a mediana do top 3. Criar rotina de pedido no atendimento." : "");
+      } else {
+        add("Reputação", "Quantidade de avaliações", reviews.length >= 100 ? 10 : reviews.length >= 50 ? 8 : reviews.length >= 20 ? 5 : reviews.length >= 1 ? 2 : 0, 10,
+          reviews.length + " avaliações (sem palavra-chave para comparar)", "Informar a palavra-chave principal para comparar com os concorrentes.");
+      }
       add("Reputação", "Avaliação recente", lastReviewDays !== null && lastReviewDays <= 30 ? 6 : lastReviewDays !== null && lastReviewDays <= 90 ? 3 : 0, 6, lastReviewDays === null ? "Nenhuma" : "Última há " + lastReviewDays + " dia(s)", "Voltar a receber avaliações com frequência.");
       const rate = reviews.length ? answered / reviews.length : 0;
       add("Reputação", "Respostas às avaliações", rate >= 0.9 ? 7 : rate >= 0.5 ? 4 : rate > 0 ? 2 : 0, 7, answered + " de " + reviews.length + " respondidas", "Responder as avaliações recentes e manter a rotina.");
@@ -411,7 +442,7 @@ export default async function handler(req, res) {
       const max = items.reduce((sum, item) => sum + item.max, 0);
       const score = Math.round(total / max * 100);
       return res.status(200).json({ title: location.title, score, band: score >= 80 ? "Bom" : score >= 55 ? "Atenção" : "Crítico", items,
-        facts: { rating: rating ? +rating.toFixed(2) : null, reviews: reviews.length, answered, postsLive: livePosts.length, scheduled: scheduledPosts.length, media: media.length },
+        competitorReviews, facts: { rating: rating ? +rating.toFixed(2) : null, reviews: reviews.length, answered, postsLive: livePosts.length, scheduled: scheduledPosts.length, media: media.length },
         generatedAt: new Date().toISOString() });
     }
     if (req.body?.action === "health") {

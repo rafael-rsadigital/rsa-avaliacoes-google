@@ -442,14 +442,21 @@
       run.addEventListener("click", () => { manualCenter = null; generate(); });
     }
     function showAudit() {
-      content.innerHTML = '<div class="nav-placeholder-card"><h2>Análise da ficha</h2><p>Calculando pontuação com cadastro, reputação e conteúdo...</p></div>';
+      content.innerHTML = '<div class="cutoff-box"><p>Palavra-chave principal para comparar avaliações com quem aparece no mapa. Sem ela, a quantidade usa critério fixo.</p>' +
+        '<input type="text" class="audit-keyword companies-search" placeholder="Ex.: sondagem de solo">' +
+        '<button type="button" class="btn primary audit-run">Analisar</button></div><div class="audit-result"></div>';
+      const auditResult = content.querySelector(".audit-result");
+      content.querySelector(".audit-run").addEventListener("click", () => runAudit(content.querySelector(".audit-keyword").value.trim(), auditResult));
+      runAudit("", auditResult);
+      function runAudit(keyword, auditResult) {
+      auditResult.innerHTML = '<div class="nav-placeholder-card"><h2>Análise da ficha</h2><p>Calculando pontuação com cadastro, reputação e conteúdo...</p></div>';
       fetch("/api/overview", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "audit", locationName: row.name }) })
+        body: JSON.stringify({ action: "audit", locationName: row.name, keyword }) })
         .then(r => r.json()).then(data => {
-          if (!data.items) { content.innerHTML = '<div class="nav-placeholder-card"><p>' + (data.message || "Não foi possível analisar.") + '</p></div>'; return; }
+          if (!data.items) { auditResult.innerHTML = '<div class="nav-placeholder-card"><p>' + (data.message || "Não foi possível analisar.") + '</p></div>'; return; }
           const pillars = [...new Set(data.items.map(i => i.pillar))];
           const fixes = data.items.filter(i => i.fix).sort((a, b) => (b.max - b.points) - (a.max - a.points));
-          content.innerHTML =
+          auditResult.innerHTML =
             '<div class="dash-strip"><div><small>Pontuação da ficha</small><strong>' + data.score + '/100</strong></div>' +
             '<div><small>Faixa</small><strong style="font-size:16px">' + data.band + '</strong></div>' +
             '<div><small>Nota e avaliações</small><strong style="font-size:16px">' + (data.facts.rating ? String(data.facts.rating).replace('.', ',') + '★ · ' + data.facts.reviews : 'Sem avaliações') + '</strong></div>' +
@@ -461,7 +468,8 @@
             (fixes.length ? '<div class="dash-section-title">Corrigir primeiro</div>' + fixes.slice(0, 5).map(i => '<p style="margin:8px 0">• <strong>' + i.label + '</strong>: ' + i.fix + '</p>').join("") : '') +
             '<button type="button" class="btn primary" onclick="window.print()" style="margin-top:14px">Imprimir ou salvar em PDF</button>' +
             '<p class="cutoff-msg">Pontuação interna da RSA Digital, calculada dos dados da ficha. Não é nota do Google.</p>';
-        }).catch(() => { content.innerHTML = '<div class="nav-placeholder-card"><p>Não foi possível analisar agora.</p></div>'; });
+        }).catch(() => { auditResult.innerHTML = '<div class="nav-placeholder-card"><p>Não foi possível analisar agora.</p></div>'; });
+      }
     }
     const tabDefs = [
       ["Visão Geral", showOverview],
