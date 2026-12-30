@@ -208,12 +208,25 @@ async function searchGoogleLocations(body) {
   const query = clean(body.query, 200);
   if (query.length < 3) return { status: 400, data: { message: "Informe o nome da empresa e a cidade para buscar a ficha." } };
   let accountKey = clean(body.accountKey, 100);
-  if (!accountKey) {
-    const accounts = await listGoogleOAuthAccounts();
-    accountKey = accounts.find(account => account.id !== "primary")?.id || accounts[0]?.id || "";
+  let token = "";
+  if (accountKey) {
+    token = await getGoogleAccessToken(accountKey);
+  } else {
+    const accounts = (await listGoogleOAuthAccounts())
+      .filter(account => account.id !== "primary")
+      .sort((a, b) => String(b.connectedAt || "").localeCompare(String(a.connectedAt || "")));
+    let lastError = null;
+    for (const account of accounts) {
+      try {
+        token = await getGoogleAccessToken(account.id);
+        accountKey = account.id;
+        break;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    if (!token) throw lastError || new Error("Nenhuma conta Google conectada para fazer a busca.");
   }
-  if (!accountKey) return { status: 400, data: { message: "Nenhuma conta Google conectada para fazer a busca." } };
-  const token = await getGoogleAccessToken(accountKey);
   const response = await fetch(BUSINESS_INFO_API + "/googleLocations:search", {
     method: "POST",
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
