@@ -556,21 +556,208 @@ export async function getGoogleLocationServices(token, locationName) {
   };
 }
 
-export async function updateGoogleLocationServices(token, locationName, serviceItems) {
+async function patchGoogleLocation(token, locationName, updateMask, body) {
   const url = new URL(BUSINESS_INFO_API + "/" + locationIdFromName(locationName));
-  url.searchParams.set("updateMask", "serviceItems");
+  url.searchParams.set("updateMask", updateMask);
   const response = await fetch(url, {
     method: "PATCH",
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-    body: JSON.stringify({ serviceItems }),
+    body: JSON.stringify(body),
     cache: "no-store"
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw googleError(data, response.status);
+  return data;
+}
+
+export async function updateGoogleLocationServices(token, locationName, serviceItems) {
+  const data = await patchGoogleLocation(token, locationName, "serviceItems", { serviceItems });
   return {
     name: data.name || null,
     title: data.title || null,
     serviceItems: data.serviceItems || []
+  };
+}
+
+// --- Horário de funcionamento, categorias e prévia de serviços ---
+// Toda gravação passa por prévia: sem confirm:true nada é gravado, só
+// retorna o antes/depois. A trava de ator (dono/gestor/cliente) fica em
+// quem chama (MCP e Central), antes de chegar aqui.
+
+const WEEK_DAYS = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"];
+
+function normalizeTimeOfDay(value, field) {
+  if (!value || typeof value !== "object") throw new Error("Informe " + field + " com hours e minutes.");
+  const hours = Number(value.hours);
+  const minutes = value.minutes == null ? 0 : Number(value.minutes);
+  if (!Number.isInteger(hours) || hours < 0 || hours > 23) throw new Error(field + ": hours deve ser inteiro de 0 a 23.");
+  if (!Number.isInteger(minutes) || minutes < 0 || minutes > 59) throw new Error(field + ": minutes deve ser inteiro de 0 a 59.");
+  return { hours, minutes };
+}
+
+export function normalizeRegularHours(input) {
+  const periods = Array.isArray(input) ? input : input?.periods;
+  if (!Array.isArray(periods)) throw new Error("Informe regularHours.periods com os períodos de funcionamento.");
+  if (periods.length > 28) throw new Error("Muitos períodos de horário (máximo 28).");
+  return {
+    periods: periods.map((period, index) => {
+      const openDay = String(period?.openDay || "").toUpperCase();
+      const closeDay = String(period?.closeDay || openDay).toUpperCase();
+      if (!WEEK_DAYS.includes(openDay) || !WEEK_DAYS.includes(closeDay)) {
+        throw new Error("Período " + (index + 1) + ": openDay/closeDay devem ser MONDAY a SUNDAY.");
+      }
+      return {
+        openDay,
+        openTime: normalizeTimeOfDay(period.openTime, "Período " + (index + 1) + " openTime"),
+        closeDay,
+        closeTime: normalizeTimeOfDay(period.closeTime, "Período " + (index + 1) + " closeTime")
+      };
+    })
+  };
+}
+
+export async function getGoogleLocationHours(token, locationName) {
+  const url = new URL(BUSINESS_INFO_API + "/" + locationIdFromName(locationName));
+  url.searchParams.set("readMask", "name,title,regularHours,specialHours");
+  const location = await googleGet(url, token);
+  return {
+    name: location.name || null,
+    title: location.title || null,
+    regularHours: location.regularHours || { periods: [] },
+    specialHours: location.specialHours || null
+  };
+}
+
+export async function previewOrUpdateGoogleLocationHours(token, locationName, regularHours, confirm) {
+  const after = normalizeRegularHours(regularHours);
+  const current = await getGoogleLocationHours(token, locationName);
+  if (confirm !== true) {
+    return {
+      preview: true, written: false, name: current.name, title: current.title,
+      before: current.regularHours, after,
+      specialHours: current.specialHours,
+      warning: "Nada foi gravado. Confira o antes/depois e repita com confirm:true para gravar. Horários especiais (feriados) não são alterados.",
+      nextStep: "Chame de novo com os mesmos regularHours e confirm:true somente depois da aprovação."
+    };
+  }
+  await patchGoogleLocation(token, locationName, "regularHours", { regularHours: after });
+  const reread = await getGoogleLocationHours(token, locationName);
+  return { preview: false, written: true, ...reread, before: current.regularHours };
+}
+
+export async function searchGoogleCategories(token, query) {
+  const term = String(query || "").trim().slice(0, 80);
+  if (term.length < 2) throw new Error("Informe ao menos duas letras da categoria.");
+  const url = new URL(BUSINESS_INFO_API + "/categories");
+  url.searchParams.set("regionCode", "BR");
+  url.searchParams.set("languageCode", "pt-BR");
+  url.searchParams.set("filter", "displayName=" + term);
+  url.searchParams.set("pageSize", "50");
+  url.searchParams.set("view", "BASIC");
+  const data = await googleGet(url, token);
+  return (data.categories || []).map(item => ({
+    name: item.name || (item.categoryId ? "categories/" + item.categoryId : ""),
+    displayName: item.displayName || item.name || item.categoryId || ""
+  })).filter(item => item.name);
+}
+
+function normalizeCategoryName(value, field) {
+  const name = String(value?.name || value || "").trim();
+  if (!/^categories\/[A-Za-z0-9:_-]+$/.test(name)) {
+    throw new Error(field + " inválida. Use um nome retornado pela busca de categorias, ex.: categories/gcid:lawyer.");
+  }
+  return name;
+}
+
+export async function previewOrUpdateGoogleLocationCategories(token, locationName, input, confirm) {
+  const primaryCategory = normalizeCategoryName(input?.primaryCategory, "Categoria principal");
+  const current = await getGoogleLocationServices(token, locationName);
+  const currentPrimary = current.categories?.primaryCategory || null;
+  const currentAdditional = current.categories?.additionalCategories || [];
+  const additionalInput = input?.additionalCategories == null
+    ? currentAdditional.map(item => item.name).filter(Boolean)
+    : input.additionalCategories;
+  if (!Array.isArray(additionalInput)) throw new Error("additionalCategories deve ser uma lista de categorias.");
+  const additionalCategories = [...new Set(additionalInput.map((item, index) =>
+    normalizeCategoryName(item, "Categoria adicional " + (index + 1))))]
+    .filter(name => name !== primaryCategory);
+  if (additionalCategories.length > 9) throw new Error("No máximo 9 categorias adicionais.");
+  const after = {
+    primaryCategory: { name: primaryCategory },
+    additionalCategories: additionalCategories.map(name => ({ name }))
+  };
+  const structuredCount = (current.serviceItems || []).filter(item => item.structuredServiceItem).length;
+  const primaryChanges = (currentPrimary?.name || "") !== primaryCategory;
+  const warning = primaryChanges
+    ? "Trocar a categoria principal pode disparar nova revisão da ficha pelo Google e afetar serviços estruturados" +
+      (structuredCount ? " (" + structuredCount + " serviço(s) estruturado(s) hoje; eles não são apagados por esta gravação, mas podem deixar de fazer sentido na nova categoria)" : "") +
+      ". Não empilhe com outra edição pendente de revisão."
+    : "A categoria principal não muda; só as adicionais são ajustadas. Serviços não são apagados por esta gravação.";
+  if (confirm !== true) {
+    return {
+      preview: true, written: false, name: current.name, title: current.title,
+      before: { primaryCategory: currentPrimary, additionalCategories: currentAdditional },
+      after, warning,
+      nextStep: "Chame de novo com as mesmas categorias e confirm:true somente depois da aprovação."
+    };
+  }
+  await patchGoogleLocation(token, locationName, "categories", { categories: after });
+  const reread = await getGoogleLocationServices(token, locationName);
+  return {
+    preview: false, written: true, name: reread.name, title: reread.title,
+    before: { primaryCategory: currentPrimary, additionalCategories: currentAdditional },
+    categories: reread.categories, warning
+  };
+}
+
+export function serviceItemLabel(item) {
+  return item?.freeFormServiceItem?.label?.displayName
+    || item?.structuredServiceItem?.serviceTypeId
+    || "(serviço sem nome)";
+}
+
+function serviceItemKey(item) {
+  if (item?.structuredServiceItem?.serviceTypeId) return "structured:" + item.structuredServiceItem.serviceTypeId;
+  const free = item?.freeFormServiceItem || {};
+  return "free:" + String(free.category || "") + ":" +
+    String(free.label?.displayName || "").trim().toLowerCase();
+}
+
+export function diffServiceItems(currentItems, nextItems) {
+  const current = Array.isArray(currentItems) ? currentItems : [];
+  const next = Array.isArray(nextItems) ? nextItems : [];
+  const nextKeys = new Set(next.map(serviceItemKey));
+  const currentKeys = new Set(current.map(serviceItemKey));
+  return {
+    added: next.filter(item => !currentKeys.has(serviceItemKey(item))).map(serviceItemLabel),
+    removed: current.filter(item => !nextKeys.has(serviceItemKey(item))).map(serviceItemLabel),
+    kept: next.filter(item => currentKeys.has(serviceItemKey(item))).map(serviceItemLabel)
+  };
+}
+
+export async function previewOrUpdateGoogleLocationServices(token, locationName, serviceItems, confirm) {
+  if (!Array.isArray(serviceItems)) throw new Error("Informe a lista completa de serviços.");
+  const current = await getGoogleLocationServices(token, locationName);
+  const diff = diffServiceItems(current.serviceItems, serviceItems);
+  const structuredRemoved = (current.serviceItems || [])
+    .filter(item => item.structuredServiceItem && diff.removed.includes(serviceItemLabel(item))).length;
+  const warning = "A gravação substitui a lista inteira e só aceita serviços livres: serviço estruturado que permanecer volta como texto livre." +
+    (structuredRemoved ? " " + structuredRemoved + " serviço(s) estruturado(s) saem da lista nesta troca." : "");
+  if (confirm !== true) {
+    return {
+      preview: true, written: false, name: current.name, title: current.title,
+      categories: current.categories,
+      beforeCount: (current.serviceItems || []).length,
+      afterCount: serviceItems.length,
+      added: diff.added, removed: diff.removed, kept: diff.kept,
+      warning,
+      nextStep: "Mostre o que sai, entra e permanece. Chame de novo com a lista final exata e confirm:true somente depois da aprovação."
+    };
+  }
+  const saved = await updateGoogleLocationServices(token, locationName, serviceItems);
+  return {
+    preview: false, written: true, ...saved,
+    added: diff.added, removed: diff.removed, kept: diff.kept, warning
   };
 }
 

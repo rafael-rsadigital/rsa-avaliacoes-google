@@ -8,6 +8,12 @@ import {
   getGoogleAccessToken,
   listGoogleLocations,
   listLocationsAcrossAccounts,
+  getGoogleLocationHours,
+  getGoogleLocationServices,
+  previewOrUpdateGoogleLocationHours,
+  previewOrUpdateGoogleLocationCategories,
+  previewOrUpdateGoogleLocationServices,
+  searchGoogleCategories,
   hasValidSession,
   safeEqual,
   signState,
@@ -280,24 +286,43 @@ async function categories(body) {
   const query = clean(body.query, 80);
   if (!accountKey || query.length < 2) return { status: 400, data: { message: "Selecione uma conta e informe ao menos duas letras da categoria." } };
   const token = await getGoogleAccessToken(accountKey);
-  const url = new URL(BUSINESS_INFO_API + "/categories");
-  url.searchParams.set("regionCode", "BR");
-  url.searchParams.set("languageCode", "pt-BR");
-  url.searchParams.set("filter", "displayName=" + query);
-  url.searchParams.set("pageSize", "50");
-  url.searchParams.set("view", "BASIC");
-  const response = await fetch(url, { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) return { status: response.status, data: { message: data.error?.message || "Não foi possível consultar as categorias do Google." } };
-  return {
-    status: 200,
-    data: {
-      categories: (data.categories || []).map(item => ({
-        name: item.name || (item.categoryId ? "categories/" + item.categoryId : ""),
-        displayName: item.displayName || item.name || item.categoryId || ""
-      })).filter(item => item.name)
-    }
-  };
+  return { status: 200, data: { categories: await searchGoogleCategories(token, query) } };
+}
+
+// Cadastro da ficha na Central: horário, categorias e serviços, sempre com
+// prévia. Sem confirm:true nada é gravado. A trava de ator já rodou antes
+// do switch (gestor só em ficha ativa dele).
+async function locationProfile(body, actor) {
+  const accountKey = clean(body.accountKey, 100);
+  const locationName = clean(body.locationName || body.locationId, 300);
+  if (!accountKey || !/locations\/[A-Za-z0-9_-]+$/.test(locationName)) {
+    return { status: 400, data: { message: "Conta ou ficha inválida." } };
+  }
+  const token = await getGoogleAccessToken(accountKey);
+  let data;
+  if (body.action === "location-hours") {
+    data = await getGoogleLocationHours(token, locationName);
+  } else if (body.action === "location-services") {
+    data = await getGoogleLocationServices(token, locationName);
+  } else if (body.action === "location-hours-update") {
+    data = await previewOrUpdateGoogleLocationHours(token, locationName, body.regularHours, body.confirm === true);
+  } else if (body.action === "location-categories-update") {
+    data = await previewOrUpdateGoogleLocationCategories(token, locationName, {
+      primaryCategory: body.primaryCategory,
+      additionalCategories: body.additionalCategories
+    }, body.confirm === true);
+  } else if (body.action === "location-services-update") {
+    data = await previewOrUpdateGoogleLocationServices(token, locationName, body.serviceItems, body.confirm === true);
+  } else {
+    return { status: 400, data: { message: "Ação de cadastro inválida." } };
+  }
+  if (actor?.type === "manager" && data.written === true) {
+    await logActivity({
+      managerId: actor.manager.id, action: body.action,
+      locationId: locationIdOf(locationName), origin: "central"
+    }).catch(() => {});
+  }
+  return { status: 200, data };
 }
 
 
@@ -469,7 +494,9 @@ export default async function handler(req, res) {
     "accounts", "categories", "create-location", "invite-link", "create-manager-key",
     "managers-list", "manager-create", "manager-update", "manager-status", "manager-extra-slot",
     "manager-activities", "manager-link-account", "manager-me", "manager-activate", "manager-deactivate",
-    "manager-available", "manager-buy-extra", "manager-new-key", "manager-activate-all"
+    "manager-available", "manager-buy-extra", "manager-new-key", "manager-activate-all",
+    "location-hours", "location-hours-update", "location-services",
+    "location-categories-update", "location-services-update"
   ]);
   const publicActions = new Set(["performance-report-public", "proposal-public"]);
   const actor = hasAdminKey ? { type: "owner" } : await getActor(req);
@@ -587,6 +614,13 @@ export default async function handler(req, res) {
         break;
       case "categories":
         result = await categories(body);
+        break;
+      case "location-hours":
+      case "location-hours-update":
+      case "location-services":
+      case "location-categories-update":
+      case "location-services-update":
+        result = await locationProfile(body, actor);
         break;
       case "claim-search":
         result = await searchGoogleLocations(body);

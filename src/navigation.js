@@ -524,8 +524,128 @@
       }).catch(() => { auditResult.innerHTML = '<div class="nav-placeholder-card"><p>Não foi possível analisar agora.</p></div>'; });
       }
     }
+    function showProfile() {
+      const esc = value => String(value ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+      const DAYS = [["MONDAY", "Segunda"], ["TUESDAY", "Terça"], ["WEDNESDAY", "Quarta"], ["THURSDAY", "Quinta"], ["FRIDAY", "Sexta"], ["SATURDAY", "Sábado"], ["SUNDAY", "Domingo"]];
+      const fmtTime = t => String(t?.hours ?? 0).padStart(2, "0") + ":" + String(t?.minutes ?? 0).padStart(2, "0");
+      const parseTime = value => { const [h, m] = String(value || "").split(":").map(Number); return { hours: h || 0, minutes: m || 0 }; };
+      async function adminCall(action, extra = {}) {
+        const response = await fetch("/api/google/admin", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action, accountKey: row.accountKey, locationName: row.name, ...extra })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.message || "Não foi possível concluir.");
+        return data;
+      }
+      content.innerHTML = '<div class="nav-placeholder-card"><h2>Cadastro da ficha</h2><p>Carregando horário, categorias e serviços...</p></div>';
+      Promise.all([adminCall("location-hours"), adminCall("location-services")]).then(([hoursData, servicesData]) => {
+        const periods = hoursData.regularHours?.periods || [];
+        const complex = periods.some(p => p.closeDay && p.closeDay !== p.openDay) ||
+          DAYS.some(([day]) => periods.filter(p => p.openDay === day).length > 1);
+        const primary = servicesData.categories?.primaryCategory || {};
+        const additional = servicesData.categories?.additionalCategories || [];
+        content.innerHTML =
+          '<div class="dash-section-title">Horário de funcionamento</div>' +
+          (complex ? '<p class="cutoff-msg" style="color:#b45309;font-weight:600">Esta ficha tem pausa no dia ou horário que vira a noite. Para não perder períodos, a edição simplificada fica desativada aqui; altere pela IA (update_location_hours) com prévia.</p>' : '') +
+          '<div class="cutoff-box prof-hours">' + DAYS.map(([day, label]) => {
+            const period = periods.find(p => p.openDay === day);
+            return '<label style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><input type="checkbox" data-day="' + day + '" class="prof-open"' + (period ? " checked" : "") + (complex ? " disabled" : "") + '> ' + label +
+              ' <input type="time" class="prof-from" data-day="' + day + '" value="' + (period ? fmtTime(period.openTime) : "09:00") + '"' + (complex ? " disabled" : "") + '>' +
+              ' às <input type="time" class="prof-to" data-day="' + day + '" value="' + (period ? fmtTime(period.closeTime) : "18:00") + '"' + (complex ? " disabled" : "") + '></label>';
+          }).join("") +
+          '<button type="button" class="btn secondary prof-hours-preview"' + (complex ? " disabled" : "") + '>Ver prévia do horário</button>' +
+          '<button type="button" class="btn primary prof-hours-confirm" disabled>Gravar horário</button>' +
+          '<span class="cutoff-msg prof-hours-msg"></span></div>' +
+          '<div class="dash-section-title">Categorias</div>' +
+          '<div class="cutoff-box"><p>Principal atual: <strong>' + esc(primary.displayName || primary.name || "não informada") + '</strong>' +
+          (additional.length ? ' · Adicionais: ' + additional.map(c => esc(c.displayName || c.name)).join(", ") : " · Sem adicionais") +
+          '. Trocar a principal pode disparar nova revisão da ficha e afetar serviços estruturados.</p>' +
+          '<input type="text" class="companies-search prof-cat-search" placeholder="Buscar categoria oficial, ex.: oficina">' +
+          '<button type="button" class="btn secondary prof-cat-find">Buscar</button>' +
+          '<div class="prof-cat-results"></div>' +
+          '<label>Categoria principal (nome oficial)<input type="text" class="companies-search prof-cat-primary" value="' + esc(primary.name || "") + '"></label>' +
+          '<label>Categorias adicionais, uma por linha (nome oficial)<textarea class="companies-search prof-cat-additional" rows="3">' +
+          esc(additional.map(c => c.name).filter(Boolean).join("\n")) + '</textarea></label>' +
+          '<button type="button" class="btn secondary prof-cat-preview">Ver prévia das categorias</button>' +
+          '<button type="button" class="btn primary prof-cat-confirm" disabled>Gravar categorias</button>' +
+          '<span class="cutoff-msg prof-cat-msg"></span></div>' +
+          '<div class="dash-section-title">Serviços</div>' +
+          '<div class="cutoff-box"><p>' + (servicesData.serviceItems || []).length + ' serviço(s) hoje. A gravação substitui a lista inteira e só aceita serviços livres: estruturado que permanecer volta como texto livre. Edite a lista completa abaixo.</p>' +
+          '<textarea class="companies-search prof-services" rows="10" style="font-family:monospace;font-size:12px">' +
+          esc(JSON.stringify(servicesData.serviceItems || [], null, 2)) + '</textarea>' +
+          '<button type="button" class="btn secondary prof-services-preview">Ver o que sai, entra e permanece</button>' +
+          '<button type="button" class="btn primary prof-services-confirm" disabled>Gravar serviços</button>' +
+          '<span class="cutoff-msg prof-services-msg"></span></div>';
+        const wire = (previewSel, confirmSel, msgSel, build, describe) => {
+          const previewBtn = content.querySelector(previewSel);
+          const confirmBtn = content.querySelector(confirmSel);
+          const msg = content.querySelector(msgSel);
+          if (!previewBtn) return;
+          previewBtn.addEventListener("click", async () => {
+            try {
+              const payload = build();
+              const data = await adminCall(payload.action, { ...payload.body, confirm: false });
+              msg.textContent = describe(data) + " Nada gravado ainda.";
+              confirmBtn.disabled = false;
+              confirmBtn.onclick = async () => {
+                try {
+                  await adminCall(payload.action, { ...payload.body, confirm: true });
+                  msg.textContent = "Gravado no Google. Reabra a aba Cadastro para conferir o estado atual.";
+                  confirmBtn.disabled = true;
+                } catch (error) { msg.textContent = error.message; }
+              };
+            } catch (error) { msg.textContent = error.message; }
+          });
+        };
+        wire(".prof-hours-preview", ".prof-hours-confirm", ".prof-hours-msg", () => ({
+          action: "location-hours-update",
+          body: { regularHours: { periods: DAYS.filter(([day]) => content.querySelector('.prof-open[data-day="' + day + '"]')?.checked).map(([day]) => ({
+            openDay: day,
+            openTime: parseTime(content.querySelector('.prof-from[data-day="' + day + '"]').value),
+            closeDay: day,
+            closeTime: parseTime(content.querySelector('.prof-to[data-day="' + day + '"]').value)
+          })) } }
+        }), data => "Prévia: " + (data.before?.periods?.length || 0) + " período(s) hoje → " + (data.after?.periods?.length || 0) + " período(s) novos.");
+        const findBtn = content.querySelector(".prof-cat-find");
+        findBtn.addEventListener("click", async () => {
+          const box = content.querySelector(".prof-cat-results");
+          box.textContent = "Buscando...";
+          try {
+            const data = await adminCall("categories", { query: content.querySelector(".prof-cat-search").value.trim() });
+            box.innerHTML = "";
+            (data.categories || []).slice(0, 12).forEach(cat => {
+              const btn = document.createElement("button");
+              btn.type = "button"; btn.className = "btn secondary"; btn.style.margin = "4px";
+              btn.textContent = cat.displayName;
+              btn.addEventListener("click", () => { content.querySelector(".prof-cat-primary").value = cat.name; });
+              box.append(btn);
+            });
+            if (!(data.categories || []).length) box.textContent = "Nenhuma categoria encontrada.";
+          } catch (error) { box.textContent = error.message; }
+        });
+        wire(".prof-cat-preview", ".prof-cat-confirm", ".prof-cat-msg", () => ({
+          action: "location-categories-update",
+          body: {
+            primaryCategory: content.querySelector(".prof-cat-primary").value.trim(),
+            additionalCategories: content.querySelector(".prof-cat-additional").value.split("\n").map(s => s.trim()).filter(Boolean)
+          }
+        }), data => "Prévia: principal " + (data.before?.primaryCategory?.displayName || data.before?.primaryCategory?.name || "—") +
+          " → " + data.after.primaryCategory.name + ", " + data.after.additionalCategories.length + " adicional(is). " + (data.warning || ""));
+        wire(".prof-services-preview", ".prof-services-confirm", ".prof-services-msg", () => {
+          let serviceItems;
+          try { serviceItems = JSON.parse(content.querySelector(".prof-services").value); }
+          catch { throw new Error("A lista de serviços não está em JSON válido."); }
+          return { action: "location-services-update", body: { serviceItems } };
+        }, data => "Prévia: sai [" + data.removed.join(", ") + "] · entra [" + data.added.join(", ") +
+          "] · permanece " + data.kept.length + " serviço(s). " + (data.warning || ""));
+      }).catch(error => {
+        content.innerHTML = '<div class="nav-placeholder-card"><h2>Cadastro da ficha</h2><p>' + esc(error.message) + '</p></div>';
+      });
+    }
     const tabDefs = [
       ["Visão Geral", showOverview],
+      ["Cadastro", showProfile],
       ["Avaliações", () => showAction("Avaliações", row.pendingReviews + " avaliação(ões) sem resposta nesta ficha.", () => { selectLocationByName(row.name); setView("reviews"); })],
       ["Postagens", () => showAction("Postagens", row.scheduledCount + " postagem(ns) agendada(s). Última há " + daysLabel(row.lastPostDays) + ".", () => { selectLocationByName(row.name); setView("publications"); })],
       ["Galeria", () => showAction("Galeria", row.mediaCount + " mídias na galeria. Última há " + daysLabel(row.lastMediaDays) + ".", () => { location.href = "/fotos.html?location=" + encodeURIComponent(row.name || ""); })],

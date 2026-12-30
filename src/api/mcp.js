@@ -8,7 +8,11 @@ import {
   createGoogleLocalPost,
   listGoogleLocalPosts,
   getGoogleLocationServices,
-  updateGoogleLocationServices,
+  previewOrUpdateGoogleLocationServices,
+  getGoogleLocationHours,
+  previewOrUpdateGoogleLocationHours,
+  searchGoogleCategories,
+  previewOrUpdateGoogleLocationCategories,
   publishGoogleReply,
   safeEqual
 } from "../lib/google.js";
@@ -182,7 +186,7 @@ const TOOLS = [
   },
   {
     name: "update_location_services",
-    description: "SUBSTITUI a lista completa de serviços de uma ficha do Perfil da Empresa. Só chame depois que o usuário aprovar a lista final exata, incluindo os serviços atuais que devem permanecer. Cada item é um serviço livre com freeFormServiceItem.category e freeFormServiceItem.label.displayName, com description e price opcionais.",
+    description: "SUBSTITUI a lista completa de serviços de uma ficha do Perfil da Empresa, com prévia obrigatória: sem confirm:true, nada é gravado e retorna o que sai, o que entra e o que permanece. Mostre a prévia, e só repita com confirm:true depois que o usuário aprovar a lista final exata, incluindo os serviços atuais que devem permanecer. Cada item é um serviço livre com freeFormServiceItem.category e freeFormServiceItem.label.displayName, com description e price opcionais.",
     inputSchema: {
       type: "object",
       properties: {
@@ -224,9 +228,95 @@ const TOOLS = [
             required: ["freeFormServiceItem"],
             additionalProperties: false
           }
-        }
+        },
+        confirm: { type: "boolean", description: "Sem true, retorna só a prévia do que sai, entra e permanece, sem gravar. Com true, substitui a lista inteira." }
       },
       required: ["accountKey", "locationName", "serviceItems"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
+  },
+  {
+    name: "get_location_hours",
+    description: "Lê o horário de funcionamento atual de uma ficha do Perfil da Empresa (regularHours e specialHours de feriados/exceções). Use antes de alterar o horário. Somente leitura.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        accountKey: { type: "string", description: "Identificador retornado por list_google_accounts." },
+        locationName: { type: "string", description: "Recurso completo da ficha retornado por list_locations." }
+      },
+      required: ["accountKey", "locationName"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+  },
+  {
+    name: "update_location_hours",
+    description: "ALTERA o horário regular de funcionamento de uma ficha, com prévia obrigatória: sem confirm:true, nada é gravado e retorna o antes/depois. Mostre a prévia e só repita com confirm:true depois da aprovação. Não altera horários especiais de feriados. Dia fechado é simplesmente não ter período naquele dia; pausa no almoço são dois períodos no mesmo dia; virar a noite usa closeDay no dia seguinte.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        accountKey: { type: "string", description: "Identificador retornado por list_google_accounts." },
+        locationName: { type: "string", description: "Recurso completo da ficha retornado por list_locations." },
+        regularHours: {
+          type: "object",
+          properties: {
+            periods: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: {
+                  openDay: { type: "string", enum: ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"] },
+                  openTime: { type: "object", properties: { hours: { type: "integer", minimum: 0, maximum: 23 }, minutes: { type: "integer", minimum: 0, maximum: 59 } }, required: ["hours"], additionalProperties: false },
+                  closeDay: { type: "string", enum: ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"], description: "Opcional: padrão é o mesmo openDay." },
+                  closeTime: { type: "object", properties: { hours: { type: "integer", minimum: 0, maximum: 23 }, minutes: { type: "integer", minimum: 0, maximum: 59 } }, required: ["hours"], additionalProperties: false }
+                },
+                required: ["openDay", "openTime", "closeTime"],
+                additionalProperties: false
+              }
+            }
+          },
+          required: ["periods"],
+          additionalProperties: false
+        },
+        confirm: { type: "boolean", description: "Sem true, retorna só a prévia antes/depois, sem gravar. Com true, grava o novo horário." }
+      },
+      required: ["accountKey", "locationName", "regularHours"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
+  },
+  {
+    name: "search_categories",
+    description: "Busca categorias oficiais do Google pelo nome, em português, para usar em update_location_categories. Retorna name (categories/gcid:...) e displayName. Somente leitura.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        accountKey: { type: "string", description: "Identificador retornado por list_google_accounts." },
+        query: { type: "string", description: "Trecho do nome da categoria, ex.: oficina, advocacia, lavanderia." }
+      },
+      required: ["accountKey", "query"],
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+  },
+  {
+    name: "update_location_categories",
+    description: "ALTERA categoria principal e adicionais de uma ficha, com prévia obrigatória: sem confirm:true, nada é gravado e retorna o antes/depois com o aviso de impacto. Use nomes retornados por search_categories. Sem additionalCategories, mantém as adicionais atuais. Trocar a principal pode disparar nova revisão da ficha e afetar serviços estruturados; mostre a prévia e só repita com confirm:true depois da aprovação.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        accountKey: { type: "string", description: "Identificador retornado por list_google_accounts." },
+        locationName: { type: "string", description: "Recurso completo da ficha retornado por list_locations." },
+        primaryCategory: { type: "string", description: "Categoria principal oficial, ex.: categories/gcid:lawyer, retornada por search_categories." },
+        additionalCategories: {
+          type: "array", maxItems: 9,
+          items: { type: "string" },
+          description: "Opcional: lista completa das categorias adicionais oficiais. Sem este campo, mantém as atuais. Lista vazia remove todas as adicionais."
+        },
+        confirm: { type: "boolean", description: "Sem true, retorna só a prévia antes/depois, sem gravar. Com true, grava as categorias." }
+      },
+      required: ["accountKey", "locationName", "primaryCategory"],
       additionalProperties: false
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }
@@ -396,12 +486,17 @@ async function filterActiveLocations(locations) {
   const flags = await Promise.all(locations.map((location) => isLocationActive(location.locationId || location.name)));
   return locations.filter((_, index) => flags[index]);
 }
-const WRITE_TOOLS = new Set(["upload_location_media", "create_local_post", "update_location_services", "publish_replies", "save_proposal", "sign_proposal_upload", "create_manager_key"]);
+const WRITE_TOOLS = new Set(["upload_location_media", "create_local_post", "update_location_services", "update_location_hours", "update_location_categories", "publish_replies", "save_proposal", "sign_proposal_upload", "create_manager_key"]);
 async function logWriteActivity(tool, args, result) {
   try {
     const manager = currentScope?.manager;
     const logActivity = currentScope?.managerFns?.logActivity;
     if (!manager || typeof logActivity !== "function" || !WRITE_TOOLS.has(tool) || result?.isError) return;
+    // Prévia sem confirm:true não gravou nada: não vira atividade.
+    try {
+      const parsedPreview = JSON.parse(result.content?.[0]?.text || "{}");
+      if (parsedPreview.preview === true || parsedPreview.written === false) return;
+    } catch { /* segue o registro normal */ }
     let locationIds = args.locationName ? [locationIdOf(args.locationName)] : [];
     if (tool === "publish_replies") {
       const parsed = JSON.parse(result.content?.[0]?.text || "{}");
@@ -665,7 +760,35 @@ async function callTool(name, args) {
     if (!Array.isArray(args.serviceItems)) throw new Error("Informe a lista completa de serviços.");
     const accounts = await selectedAccounts(args.accountKey);
     const token = await getGoogleAccessToken(accounts[0].id);
-    return toolResult(await updateGoogleLocationServices(token, args.locationName, args.serviceItems));
+    return toolResult(await previewOrUpdateGoogleLocationServices(token, args.locationName, args.serviceItems, args.confirm === true));
+  }
+
+  if (name === "get_location_hours") {
+    const accounts = await selectedAccounts(args.accountKey);
+    const token = await getGoogleAccessToken(accounts[0].id);
+    return toolResult(await getGoogleLocationHours(token, args.locationName));
+  }
+
+  if (name === "update_location_hours") {
+    const accounts = await selectedAccounts(args.accountKey);
+    const token = await getGoogleAccessToken(accounts[0].id);
+    return toolResult(await previewOrUpdateGoogleLocationHours(token, args.locationName, args.regularHours, args.confirm === true));
+  }
+
+  if (name === "search_categories") {
+    const accounts = await selectedAccounts(args.accountKey);
+    const token = await getGoogleAccessToken(accounts[0].id);
+    const categories = await searchGoogleCategories(token, args.query);
+    return toolResult({ count: categories.length, categories });
+  }
+
+  if (name === "update_location_categories") {
+    const accounts = await selectedAccounts(args.accountKey);
+    const token = await getGoogleAccessToken(accounts[0].id);
+    return toolResult(await previewOrUpdateGoogleLocationCategories(token, args.locationName, {
+      primaryCategory: args.primaryCategory,
+      additionalCategories: args.additionalCategories
+    }, args.confirm === true));
   }
 
   if (name === "get_performance_report") {
