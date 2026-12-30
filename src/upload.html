@@ -122,32 +122,35 @@ function videoDuration(file) {
     video.preload = "metadata";
     video.onloadedmetadata = () => { URL.revokeObjectURL(video.src); resolve(video.duration || 0); };
     video.onerror = () => resolve(0);
+    setTimeout(() => resolve(0), 6000);
     video.src = URL.createObjectURL(file);
   });
 }
 async function addFiles(fileList) {
-  const accepted = [];
+  // Copia a lista imediatamente: no iOS, limpar o campo de arquivo
+  // apaga o FileList vivo e os arquivos restantes somem sem aviso.
+  const files = Array.from(fileList || []);
   const problems = [];
-  for (const file of fileList) {
+  if (files.length) $("status").textContent = "Preparando " + files.length + " arquivo(s)...";
+  for (const file of files) {
     const isVideo = file.type.startsWith("video/") || /\.(mp4|mov)$/i.test(file.name);
-    const isPhoto = file.type.startsWith("image/") || /\.hei[cf]$/i.test(file.name);
+    const isPhoto = file.type.startsWith("image/") || /\.(hei[cf]|jpe?g|png|webp|gif|bmp|avif)$/i.test(file.name);
     if (isVideo) {
       if (file.size > 75 * 1024 * 1024) { problems.push(file.name + " passa de 75 MB"); continue; }
       const duration = await videoDuration(file);
       if (duration > 30.5) { problems.push(file.name + " tem " + Math.round(duration) + " segundos, o limite é 30"); continue; }
-      accepted.push(file);
+      items.push({ file, comment: "" }); render();
     } else if (isPhoto && file.size <= 15 * 1024 * 1024) {
-      accepted.push(file);
+      items.push({ file, comment: "" }); render();
     } else {
       problems.push(file.name + " não é foto de até 15 MB nem vídeo de até 30 segundos e 75 MB");
     }
   }
-  items.push(...accepted.map(file => ({ file, comment: "" })));
   $("status").innerHTML = problems.length ? '<span class="err">Não aceito: ' + problems.join("; ") + ".</span>" : "";
   render();
 }
 $("drop").addEventListener("click", () => $("files").click());
-$("files").addEventListener("change", e => { addFiles(e.target.files); e.target.value = ""; });
+$("files").addEventListener("change", e => { const files = Array.from(e.target.files || []); e.target.value = ""; addFiles(files); });
 ["dragover", "dragenter"].forEach(ev => $("drop").addEventListener(ev, e => { e.preventDefault(); $("drop").classList.add("over"); }));
 ["dragleave", "drop"].forEach(ev => $("drop").addEventListener(ev, e => { e.preventDefault(); $("drop").classList.remove("over"); }));
 $("drop").addEventListener("drop", e => addFiles(e.dataTransfer.files));
