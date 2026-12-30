@@ -12,10 +12,10 @@ export async function getManagerKeys() {
     return Array.isArray(d) ? d : [];
   } catch { return []; }
 }
-export async function createManagerKey({ label, accountKeys, maxLocations }) {
+export async function createManagerKey({ label, accountKeys, accountLabels, maxLocations }) {
   const raw = "rsa_" + randomBytes(24).toString("base64url");
   const keys = await getManagerKeys();
-  keys.push({ id: randomBytes(8).toString("hex"), label, hash: hashKey(raw), accountKeys, maxLocations, createdAt: new Date().toISOString(), active: true });
+  keys.push({ id: randomBytes(8).toString("hex"), label, hash: hashKey(raw), accountKeys, accountLabels: accountLabels || [], maxLocations, createdAt: new Date().toISOString(), active: true });
   const r = await fetch(base() + "/storage/v1/object/" + BUCKET + "/" + PATH, { method: "POST", headers: { Authorization: "Bearer " + key(), apikey: key(), "Content-Type": "application/json", "x-upsert": "true" }, body: JSON.stringify(keys) });
   if (!r.ok) throw new Error("Não foi possível salvar a chave do gestor.");
   return raw;

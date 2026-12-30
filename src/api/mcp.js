@@ -355,7 +355,7 @@ function toolResult(value, isError = false) {
 let currentScope = null;
 async function selectedAccounts(accountKey) {
   let accounts = await listGoogleOAuthAccounts();
-  if (currentScope) accounts = accounts.filter(a => currentScope.accountKeys.includes(a.id));
+  if (currentScope) accounts = accounts.filter(a => currentScope.accountKeys.includes(a.id) || (currentScope.accountLabels || []).includes(a.label));
   if (!accounts.length) throw new Error("Nenhuma conta Google conectada. Abra /api/google/connect para autorizar.");
   if (!accountKey) return accounts;
   const selected = accounts.filter((account) => account.id === accountKey);
@@ -364,7 +364,11 @@ async function selectedAccounts(accountKey) {
 }
 
 async function callTool(name, args) {
-  if (currentScope && args.accountKey && !currentScope.accountKeys.includes(args.accountKey)) throw new Error("Esta chave não tem acesso a essa conta.");
+  if (currentScope && args.accountKey) {
+    const all = await listGoogleOAuthAccounts();
+    const allowed = all.filter(a => currentScope.accountKeys.includes(a.id) || (currentScope.accountLabels || []).includes(a.label)).map(a => a.id);
+    if (!allowed.includes(args.accountKey)) throw new Error("Esta chave não tem acesso a essa conta.");
+  }
   if (currentScope && name.startsWith("proposal")) throw new Error("Propostas não estão liberadas nesta chave.");
   if (name === "create_manager_key") {
     if (currentScope) throw new Error("Somente a chave principal cria chaves de gestor.");
@@ -372,12 +376,12 @@ async function callTool(name, args) {
     const wanted = Array.isArray(args.accountKeys) ? args.accountKeys : [];
     const accountKeys = accounts.filter(a => wanted.includes(a.id) || wanted.includes(a.label)).map(a => a.id);
     if (!accountKeys.length) throw new Error("Conta não encontrada.");
-    const rawKey = await createManagerKey({ label: String(args.label || "Gestor").slice(0,80), accountKeys, maxLocations: Math.min(Math.max(Number(args.maxLocations) || 7, 1), 200) });
+    const rawKey = await createManagerKey({ label: String(args.label || "Gestor").slice(0,80), accountKeys, accountLabels: accounts.filter(a => accountKeys.includes(a.id)).map(a => a.label), maxLocations: Math.min(Math.max(Number(args.maxLocations) || 7, 1), 200) });
     return toolResult({ key: rawKey, accountKeys, maxLocations: args.maxLocations || 7 });
   }
   if (name === "list_google_accounts") {
     let accounts = await listGoogleOAuthAccounts();
-    if (currentScope) accounts = accounts.filter(a => currentScope.accountKeys.includes(a.id));
+    if (currentScope) accounts = accounts.filter(a => currentScope.accountKeys.includes(a.id) || (currentScope.accountLabels || []).includes(a.label));
     return toolResult({
       count: accounts.length,
       accounts: accounts.map((account) => ({
