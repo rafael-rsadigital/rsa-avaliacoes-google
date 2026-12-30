@@ -469,14 +469,6 @@
             '<div><small>Faixa</small><strong style="font-size:16px">' + data.band + '</strong></div>' +
             '<div><small>Nota e avaliações</small><strong style="font-size:16px">' + (data.facts.rating ? String(data.facts.rating).replace('.', ',') + '★ · ' + data.facts.reviews : 'Sem avaliações') + '</strong></div>' +
             '<div><small>Postagens / galeria</small><strong style="font-size:16px">' + data.facts.postsLive + ' / ' + data.facts.media + '</strong></div></div>' +
-            (data.competitorReviews ? '<div class="dash-section-title">Concorrentes para "' + data.competitorReviews.keyword + '"</div>' +
-              '<p class="cutoff-msg">Média do segmento: ' + data.competitorReviews.average + ' avaliações · ' + row.title + ' está na posição ' + data.competitorReviews.position + ' de ' + data.competitorReviews.total + ' em quantidade de avaliações.</p>' +
-              data.competitorReviews.top3.map((rival, index) => {
-                const maxReviews = Math.max(...data.competitorReviews.top3.map(r => r.reviews), 1);
-                return '<div style="display:flex;align-items:center;gap:8px;margin:6px 0"><span style="flex:0 0 190px;font-size:13px;' + (rival.isTarget ? 'font-weight:800' : '') + '">' + (index + 1) + 'º ' + rival.name + '</span>' +
-                '<span style="flex:1;height:16px;background:#e5e7eb;border-radius:4px;overflow:hidden"><span style="display:block;height:100%;width:' + Math.round(rival.reviews / maxReviews * 100) + '%;background:' + (rival.isTarget ? '#dc2626' : '#2563eb') + '"></span></span>' +
-                '<strong style="flex:0 0 90px;font-size:13px">' + rival.reviews + (rival.rating !== null ? ' · ' + String(rival.rating).replace('.', ',') + '★' : '') + '</strong></div>';
-              }).join("") : '') +
             pillars.map(pillar => '<div class="dash-section-title">' + pillar + '</div>' +
               data.items.filter(i => i.pillar === pillar).map(i =>
                 '<div style="margin:12px 0"><strong>' + i.label + '</strong> · ' + i.points + '/' + i.max + ' · ' + i.detail +
@@ -485,6 +477,14 @@
                 '<small class="cutoff-msg">Fraco · Razoável · Bom</small>' +
                 (i.fix ? '<br><span class="cutoff-msg">Corrigir: ' + i.fix + '</span>' : '') + '</div>').join("")).join("") +
             (fixes.length ? '<div class="dash-section-title">Corrigir primeiro</div>' + fixes.slice(0, 5).map(i => '<p style="margin:8px 0">• <strong>' + i.label + '</strong>: ' + i.fix + '</p>').join("") : '') +
+            (data.competitorReviews ? '<div class="dash-section-title">Concorrentes para "' + data.competitorReviews.keyword + '"</div>' +
+              '<p class="cutoff-msg">Média do segmento: ' + data.competitorReviews.average + ' avaliações · ' + row.title + ' está na posição ' + data.competitorReviews.position + ' de ' + data.competitorReviews.total + ' em quantidade de avaliações.</p>' +
+              data.competitorReviews.top3.map((rival, index) => {
+                const maxReviews = Math.max(...data.competitorReviews.top3.map(r => r.reviews), 1);
+                return '<div style="display:flex;align-items:center;gap:8px;margin:6px 0"><span style="flex:0 0 190px;font-size:13px;' + (rival.isTarget ? 'font-weight:800' : '') + '">' + (index + 1) + 'º ' + rival.name + '</span>' +
+                '<span style="flex:1;height:16px;background:#e5e7eb;border-radius:4px;overflow:hidden"><span style="display:block;height:100%;width:' + Math.round(rival.reviews / maxReviews * 100) + '%;background:' + (rival.isTarget ? '#dc2626' : '#2563eb') + '"></span></span>' +
+                '<strong style="flex:0 0 90px;font-size:13px">' + rival.reviews + (rival.rating !== null ? ' · ' + String(rival.rating).replace('.', ',') + '★' : '') + '</strong></div>';
+              }).join("") : '') +
             '<button type="button" class="btn primary" onclick="window.print()" style="margin-top:14px">Imprimir ou salvar em PDF</button>' +
             '<p class="cutoff-msg">Pontuação interna da RSA Digital, calculada dos dados da ficha. Não é nota do Google.</p>';
         }).catch(() => { auditResult.innerHTML = '<div class="nav-placeholder-card"><p>Não foi possível analisar agora.</p></div>'; });

@@ -362,3 +362,9 @@ body{background:var(--bg);color:var(--text)}
  .company-tab{flex:1 1 30%;text-align:center}
  .dash-grid{grid-template-columns:1fr 1fr}
 }
+@media print{
+  body{background:#fff!important}
+  .app-sidebar,header.top,.toolbar,.nav-tabs,.company-tabs,.health-action,.cutoff-box,.btn,.intro,#loginBox,#notice,.company-header{display:none!important}
+  .app-content,.wrap,.panel,.health-panel{margin:0!important;padding:0!important;box-shadow:none!important;border:none!important;width:100%!important}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
