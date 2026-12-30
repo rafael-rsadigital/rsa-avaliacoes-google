@@ -353,7 +353,8 @@ export default async function handler(req, res) {
     "proposal-list", "proposal-get", "proposal-save", "proposal-duplicate",
     "proposal-delete", "proposal-link", "proposal-revoke",
     "proposal-templates-get", "proposal-templates-save",
-    "proposal-upload-sign", "proposal-google-testimonials", "claim-search"
+    "proposal-upload-sign", "proposal-google-testimonials", "claim-search",
+    "accounts", "categories", "create-location"
   ]);
   const publicActions = new Set(["performance-report-public", "proposal-public"]);
   if (!publicActions.has(body.action) && !hasAdminKey && !(sessionActions.has(body.action) && hasValidSession(req))) {

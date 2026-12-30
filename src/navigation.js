@@ -1293,20 +1293,6 @@
     let validatedPayload = null;
     let busy = false;
 
-    if (!adminAccessKey) {
-      status.className = "accounts-message is-error";
-      status.textContent = "Primeiro abra Contas Google e consulte as contas usando a chave de configuração.";
-      const go = document.createElement("button");
-      go.type = "button";
-      go.className = "btn secondary";
-      go.textContent = "Abrir Contas Google";
-      go.addEventListener("click", () => sidebar.querySelector('[data-view="accounts"]')?.click());
-      section.insertBefore(go, form);
-      form.hidden = true;
-      placeholder.append(section);
-      return;
-    }
-
     async function loadAccounts() {
       status.textContent = "Carregando contas comerciais disponíveis…";
       try {
