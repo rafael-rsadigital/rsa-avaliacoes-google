@@ -1,6 +1,7 @@
 {
   "rewrites": [
     { "source": "/p/:code", "destination": "/proposta.html?code=:code" },
-    { "source": "/f/:slug", "destination": "/upload.html?slug=:slug" }
+    { "source": "/f/:slug", "destination": "/upload.html?slug=:slug" },
+    { "source": "/r/:code", "destination": "/relatorio.html?code=:code" }
   ]
 }

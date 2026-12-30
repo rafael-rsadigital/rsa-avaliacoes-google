@@ -1634,7 +1634,7 @@
     openLink.addEventListener("click", () => { if (shareUrl) window.open(shareUrl, "_blank", "noopener"); });
     pdfLink.addEventListener("click", () => {
       if (!shareUrl) return;
-      window.open(shareUrl + "&print=1", "_blank", "noopener");
+      window.open(shareUrl + (shareUrl.includes("?") ? "&print=1" : "?print=1"), "_blank", "noopener");
       status.className = "accounts-message";
       status.textContent = "Abri a versão do cliente para impressão. Na janela que abrir, escolha salvar como PDF.";
     });

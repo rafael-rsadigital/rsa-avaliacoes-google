@@ -33,8 +33,9 @@
       const pdfBtn = document.getElementById("pdfBtn");
       const params = new URLSearchParams(location.search);
       const token = params.get("token") || "";
+      const code = params.get("code") || "";
       pdfBtn.addEventListener("click", () => window.print());
-      if (!token) {
+      if (!token && !code) {
         box.innerHTML = '<div class="state error"><h1>Link incompleto</h1><p>Este endereço não traz a chave do relatório. Peça um novo link à RSA Digital.</p></div>';
         return;
       }
@@ -42,7 +43,7 @@
         const response = await fetch("/api/google/admin", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "performance-report-public", token })
+          body: JSON.stringify({ action: "performance-report-public", token, code })
         });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(data.message || "Não foi possível abrir este relatório.");

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createManagerKey, setManagerKeysActive } from "../../lib/managerKeys.js";
 import { randomBytes } from "node:crypto";
 import { getActor, accountBelongsToActor, actorAccountScope, actorLocationRefusal } from "../../lib/auth.js";
-import { getManagers, saveManagers, publicManager, hashToken, activateLocation, deactivateLocation, managerQuota, managerBilling, managerMapQuota, monthKey, logActivity, getActivities, locationIdOf } from "../../lib/managers.js";
+import { getManagers, saveManagers, publicManager, hashToken, activateLocation, deactivateLocation, managerQuota, managerBilling, managerMapQuota, monthKey, logActivity, getActivities, locationIdOf, findManagerById } from "../../lib/managers.js";
 import {
   listGoogleOAuthAccounts,
   getGoogleAccessToken,
@@ -144,10 +144,64 @@ function reportInput(body) {
     endDate: body.endDate
   };
 }
-async function performanceReport(body) {
+// Link curto do relatório, no mesmo padrão dos códigos de proposta
+// (propostas-codigos/<codigo>.json) e dos links de fotos: o payload assinado
+// fica gravado no Supabase (bucket privado links-fotos) e o cliente recebe
+// só /r/<codigo>. O dono fica no registro para recusar a abertura pública
+// se o gestor estiver suspenso. Links antigos com token longo continuam
+// valendo até vencer.
+const REPORT_CODE_BUCKET = "links-fotos";
+const REPORT_CODE_PREFIX = "relatorios-codigos/";
+
+function reportCodeStorage(path, options = {}) {
+  const base = String(process.env.SUPABASE_URL || "").replace(/\/$/, "");
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+  if (!base || !key) throw new Error("Armazenamento não configurado no servidor.");
+  return fetch(base + "/storage/v1/object/" + REPORT_CODE_BUCKET + "/" + path, {
+    ...options,
+    headers: {
+      Authorization: "Bearer " + key,
+      apikey: key,
+      ...(options.headers || {})
+    },
+    cache: "no-store"
+  });
+}
+
+function generateReportCode() {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+  const bytes = randomBytes(8);
+  return Array.from(bytes, byte => alphabet[byte % alphabet.length]).join("");
+}
+
+async function createReportShortCode(record) {
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const code = generateReportCode();
+    // Sem x-upsert: se o código já existir, a gravação falha e tentamos outro.
+    const response = await reportCodeStorage(REPORT_CODE_PREFIX + code + ".json", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(record)
+    });
+    if (response.ok) return code;
+    if (response.status !== 400 && response.status !== 409) {
+      throw new Error("Não foi possível gravar o código do relatório (" + response.status + ").");
+    }
+  }
+  throw new Error("Não foi possível gerar um código curto para o relatório.");
+}
+
+async function readReportShortCode(code) {
+  const response = await reportCodeStorage(REPORT_CODE_PREFIX + code + ".json", { method: "GET" });
+  if (!response.ok) return null;
+  return response.json().catch(() => null);
+}
+
+async function performanceReport(body, actor) {
   const input = reportInput(body);
   const report = await buildPerformanceReport(input);
   const exp = Date.now() + REPORT_LINK_DAYS * 24 * 60 * 60 * 1000;
+  const ownerId = actor?.type === "manager" ? actor.manager.id : null;
   const token = signState({
     scope: "performance-report",
     accountKey: input.accountKey,
@@ -158,22 +212,59 @@ async function performanceReport(body) {
     websiteUri: report.business.websiteUri,
     startDate: input.startDate,
     endDate: input.endDate,
+    ownerId,
     exp
   });
+  let sharePath = "/relatorio.html?token=" + encodeURIComponent(token);
+  try {
+    const code = await createReportShortCode({
+      token,
+      ownerId,
+      exp,
+      createdAt: new Date().toISOString()
+    });
+    sharePath = "/r/" + code;
+  } catch {
+    // Se o armazenamento falhar, o link longo continua funcionando em vez
+    // de o relatório não ser gerado.
+  }
   return {
     status: 200,
     data: {
       report,
-      sharePath: "/relatorio.html?token=" + encodeURIComponent(token),
+      sharePath,
       shareExpiresAt: new Date(exp).toISOString(),
       shareValidDays: REPORT_LINK_DAYS
     }
   };
 }
 async function publicPerformanceReport(body) {
+  let token = typeof body.token === "string" ? body.token : "";
+  const code = clean(body.code, 16);
+  if (code) {
+    if (!/^[A-Za-z0-9]{8}$/.test(code)) {
+      return { status: 401, data: { message: "Este link de relatório é inválido ou expirou." } };
+    }
+    const record = await readReportShortCode(code).catch(() => null);
+    if (!record || typeof record.token !== "string" || !record.token) {
+      return { status: 401, data: { message: "Este link de relatório é inválido ou expirou. Peça um novo link a quem enviou o relatório." } };
+    }
+    if (!Number.isFinite(Number(record.exp)) || Number(record.exp) <= Date.now()) {
+      return { status: 401, data: { message: "Este link de relatório expirou. Peça um novo link a quem enviou o relatório." } };
+    }
+    if (record.ownerId) {
+      // Gestor suspenso/encerrado (ou impossível de verificar): relatório
+      // indisponível com mensagem neutra, como proposta e link de fotos.
+      const manager = await findManagerById(record.ownerId).catch(() => null);
+      if (!manager || manager.status !== "active") {
+        return { status: 401, data: { message: "Este relatório não está disponível no momento." } };
+      }
+    }
+    token = record.token;
+  }
   let payload;
   try {
-    payload = verifyState(body.token);
+    payload = verifyState(token);
   } catch {
     return { status: 401, data: { message: "Este link de relatório é inválido ou expirou." } };
   }
@@ -437,7 +528,7 @@ export default async function handler(req, res) {
         result = await searchKeywords(body);
         break;
       case "performance-report":
-        result = await performanceReport(body);
+        result = await performanceReport(body, actor);
         break;
       case "performance-report-public":
         result = await publicPerformanceReport(body);
