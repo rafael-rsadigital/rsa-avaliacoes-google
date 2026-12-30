@@ -416,8 +416,13 @@ export default async function handler(req, res) {
           const top3 = rivals.slice(0, 3);
           if (top3.length) {
             const counts = top3.map((place) => place.userRatingCount).sort((a, b) => a - b);
+            const chart = [...rivals, { id: location.placeId, displayName: { text: location.title }, rating, userRatingCount: reviews.length }]
+              .map((place) => ({ name: place.displayName?.text || "Empresa", rating: place.rating ?? null, reviews: place.userRatingCount || 0, isTarget: place.id === location.placeId }))
+              .sort((a, b) => b.reviews - a.reviews);
             competitorReviews = { keyword, medianTop3: counts[Math.floor(counts.length / 2)],
-              top3: rivals.slice(0, 10).map((place) => ({ name: place.displayName?.text || "Empresa", rating: place.rating ?? null, reviews: place.userRatingCount })) };
+              average: Math.round(chart.reduce((sum, item) => sum + item.reviews, 0) / chart.length),
+              position: chart.findIndex((item) => item.isTarget) + 1, total: chart.length,
+              top3: chart.slice(0, 15) };
           }
         } catch {}
       }

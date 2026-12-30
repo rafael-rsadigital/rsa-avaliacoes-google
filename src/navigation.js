@@ -457,19 +457,33 @@
           const pillars = [...new Set(data.items.map(i => i.pillar))];
           const fixes = data.items.filter(i => i.fix).sort((a, b) => (b.max - b.points) - (a.max - a.points));
           auditResult.innerHTML =
-            '<div class="dash-strip"><div><small>Pontuação da ficha</small><strong>' + data.score + '/100</strong></div>' +
+            '<div style="text-align:center;margin:10px 0"><svg width="260" height="150" viewBox="0 0 260 150">' +
+            '<path d="M30 130 A100 100 0 0 1 86 44" fill="none" stroke="#ef4444" stroke-width="22"/>' +
+            '<path d="M92 41 A100 100 0 0 1 168 41" fill="none" stroke="#f59e0b" stroke-width="22"/>' +
+            '<path d="M174 44 A100 100 0 0 1 230 130" fill="none" stroke="#22c55e" stroke-width="22"/>' +
+            '<line x1="130" y1="130" x2="' + (130 + 82 * Math.cos(Math.PI * (1 - data.score / 100))) + '" y2="' + (130 - 82 * Math.sin(Math.PI * (1 - data.score / 100))) + '" stroke="#111827" stroke-width="4"/>' +
+            '<circle cx="130" cy="130" r="8" fill="#111827"/></svg>' +
+            '<div style="font-size:34px;font-weight:800;margin-top:-28px">' + data.score + '</div>' +
+            '<div class="cutoff-msg">Pontuação da ficha · ' + data.band + '</div></div>' +
+            '<div class="dash-strip">' +
             '<div><small>Faixa</small><strong style="font-size:16px">' + data.band + '</strong></div>' +
             '<div><small>Nota e avaliações</small><strong style="font-size:16px">' + (data.facts.rating ? String(data.facts.rating).replace('.', ',') + '★ · ' + data.facts.reviews : 'Sem avaliações') + '</strong></div>' +
             '<div><small>Postagens / galeria</small><strong style="font-size:16px">' + data.facts.postsLive + ' / ' + data.facts.media + '</strong></div></div>' +
             (data.competitorReviews ? '<div class="dash-section-title">Concorrentes para "' + data.competitorReviews.keyword + '"</div>' +
-              data.competitorReviews.top3.map((rival, index) =>
-                '<p style="margin:8px 0">' + (index + 1) + 'º <strong>' + rival.name + '</strong> · ' +
-                (rival.rating !== null ? String(rival.rating).replace('.', ',') + '★ · ' : '') + rival.reviews + ' avaliações</p>').join("") +
-              '<p style="margin:8px 0"><strong>' + row.title + '</strong> · ' + data.facts.reviews + ' avaliações</p>' : '') +
+              '<p class="cutoff-msg">Média do segmento: ' + data.competitorReviews.average + ' avaliações · ' + row.title + ' está na posição ' + data.competitorReviews.position + ' de ' + data.competitorReviews.total + ' em quantidade de avaliações.</p>' +
+              data.competitorReviews.top3.map((rival, index) => {
+                const maxReviews = Math.max(...data.competitorReviews.top3.map(r => r.reviews), 1);
+                return '<div style="display:flex;align-items:center;gap:8px;margin:6px 0"><span style="flex:0 0 190px;font-size:13px;' + (rival.isTarget ? 'font-weight:800' : '') + '">' + (index + 1) + 'º ' + rival.name + '</span>' +
+                '<span style="flex:1;height:16px;background:#e5e7eb;border-radius:4px;overflow:hidden"><span style="display:block;height:100%;width:' + Math.round(rival.reviews / maxReviews * 100) + '%;background:' + (rival.isTarget ? '#dc2626' : '#2563eb') + '"></span></span>' +
+                '<strong style="flex:0 0 90px;font-size:13px">' + rival.reviews + (rival.rating !== null ? ' · ' + String(rival.rating).replace('.', ',') + '★' : '') + '</strong></div>';
+              }).join("") : '') +
             pillars.map(pillar => '<div class="dash-section-title">' + pillar + '</div>' +
               data.items.filter(i => i.pillar === pillar).map(i =>
-                '<p style="margin:8px 0"><strong>' + i.label + '</strong> · ' + i.points + '/' + i.max + ' · ' + i.detail +
-                (i.fix ? '<br><span class="cutoff-msg">Corrigir: ' + i.fix + '</span>' : '') + '</p>').join("")).join("") +
+                '<div style="margin:12px 0"><strong>' + i.label + '</strong> · ' + i.points + '/' + i.max + ' · ' + i.detail +
+                '<div style="height:12px;border-radius:8px;background:linear-gradient(90deg,#fecaca 0 40%,#fde68a 40% 70%,#bbf7d0 70% 100%);position:relative;margin:6px 0">' +
+                '<span style="position:absolute;left:calc(' + Math.round(i.points / i.max * 100) + '% - 2px);top:-3px;width:4px;height:18px;background:#111827;border-radius:2px"></span></div>' +
+                '<small class="cutoff-msg">Fraco · Razoável · Bom</small>' +
+                (i.fix ? '<br><span class="cutoff-msg">Corrigir: ' + i.fix + '</span>' : '') + '</div>').join("")).join("") +
             (fixes.length ? '<div class="dash-section-title">Corrigir primeiro</div>' + fixes.slice(0, 5).map(i => '<p style="margin:8px 0">• <strong>' + i.label + '</strong>: ' + i.fix + '</p>').join("") : '') +
             '<button type="button" class="btn primary" onclick="window.print()" style="margin-top:14px">Imprimir ou salvar em PDF</button>' +
             '<p class="cutoff-msg">Pontuação interna da RSA Digital, calculada dos dados da ficha. Não é nota do Google.</p>';
