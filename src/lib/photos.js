@@ -66,7 +66,7 @@ async function r2Request(cfg, method, key, query = {}) {
   const dateStamp = amzDate.slice(0, 8);
   const scope = dateStamp + "/auto/s3/aws4_request";
   const canonicalUri = "/" + cfg.bucket + (key ? "/" + encodeKey(key) : "");
-  const qs = new URLSearchParams(query).toString();
+  const qs = new URLSearchParams(Object.entries(query).sort(([a],[b])=>a.localeCompare(b))).toString();
   const payloadHash = sha256Hex("");
   const canonicalHeaders = "host:" + cfg.host + "\nx-amz-content-sha256:" + payloadHash + "\nx-amz-date:" + amzDate + "\n";
   const signedHeaders = "host;x-amz-content-sha256;x-amz-date";
